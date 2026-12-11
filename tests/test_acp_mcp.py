@@ -10,6 +10,8 @@ import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import socket
+
 import pytest
 
 from freehand import acp_mcp, mcp, session
@@ -260,3 +262,16 @@ def test_failed_broker_setup_releases_lease_and_private_socket(tmp_path, monkeyp
     monkeypatch.setattr(session, "_atomic_write_json", original_write)
     b = acp_mcp.Broker(tmp_path, {})
     b.close()
+
+
+@pytest.mark.skipif(hasattr(socket, "AF_UNIX"), reason="Platform without Unix sockets")
+def test_native_session_without_client_servers_holds_its_lease(tmp_path):
+    first = acp_mcp.Broker(tmp_path, {})
+    try:
+        with pytest.raises(ValueError, match="already connected"):
+            acp_mcp.Broker(tmp_path, {})
+    finally:
+        first.close()
+    with pytest.raises(ValueError, match="require Unix sockets"):
+        acp_mcp.Broker(tmp_path, {"example": {"command": "example"}})
+    acp_mcp.Broker(tmp_path, {}).close()

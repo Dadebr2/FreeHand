@@ -6,7 +6,6 @@ A separate process group per server lets cancellation stop HTTP requests as well
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import queue
@@ -23,6 +22,7 @@ from typing import Any, Callable
 from urllib.parse import urlsplit
 
 from freehand import mcp, session
+from freehand.runtime import osutil
 
 MAX_BYTES = 16 * 1024 * 1024
 MARKER = ".state/acp-mcp.json"
@@ -224,11 +224,10 @@ class Broker:
         self.directory = directory
         state = directory / ".state"
         state.mkdir(exist_ok=True)
-        self.lease = (state / "acp.lock").open("a")
+        self.lease = osutil.file_lock(state / "acp.lock", blocking=False)
         try:
-            fcntl.flock(self.lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.lease.__enter__()
         except OSError:
-            self.lease.close()
             raise ValueError("This session is already connected to another ACP client.") from None
         self.closed = threading.Event()
         self.epoch = 0
@@ -238,6 +237,12 @@ class Broker:
         self.sock: socket.socket | None = None
         try:
             old = binding(directory, reconnect=True) or {}
+            if not hasattr(socket, "AF_UNIX"):
+                if specs:
+                    raise ValueError("Client-supplied MCP servers require Unix sockets on this platform.")
+                removed = sorted(set(old.get("names", []) + old.get("removed", [])))
+                session._atomic_write_json(directory / MARKER, {"socket": "", "names": [], "removed": removed})
+                return
             self.root = Path(tempfile.mkdtemp(prefix="freehand-acp-", dir="/tmp"))
             self.path = self.root / "mcp.sock"
             self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -258,7 +263,7 @@ class Broker:
                 self.sock.close()
             if self.root:
                 shutil.rmtree(self.root)
-            self.lease.close()
+            self.lease.__exit__(None, None, None)
             raise
 
     def serve(self) -> None:
@@ -302,12 +307,15 @@ class Broker:
 
     def close(self) -> None:
         self.closed.set()
+        if self.sock is None:
+            self.lease.__exit__(None, None, None)
+            return
         self.sock.close()
         for slot in self.slots.values():
             slot.stop()
         self.thread.join(1)
         shutil.rmtree(self.root)
-        self.lease.close()
+        self.lease.__exit__(None, None, None)
 
 
 def worker() -> None:

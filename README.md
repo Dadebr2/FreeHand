@@ -53,14 +53,26 @@ them well: with weaker models, traditional harnesses still do better ([Results](
 
 ## Install
 
-Supported platforms: **macOS and Linux**. The CLI and web interface also run in Linux under WSL2.
-**Native Windows: coming soon.** Desktop builds target macOS (Apple Silicon and Intel) and Linux (x64);
-see [desktop/README.md](desktop/README.md) for build details.
+This community fork integrates [PR #201](https://github.com/microsoft/FreeHand/pull/201) with Freehand 0.1.5.
+Its Windows x64 desktop uses Electron, bundled Python and native PowerShell; WSL is not required.
+Build on Windows with Git, Node 22.12+ and uv: in `desktop` run `npm ci`, then `npm run dist -- --win --publish never`.
+The installer is `desktop/dist/Freehand-Setup-0.1.5.exe`. In Settings → Models, add **OpenCodex (local)**,
+load models from your running gateway, choose a model and effort it supports, then make the connection the default.
+ACP client-supplied MCP servers require Unix sockets and are unavailable in the native Windows build.
+
+Supported platforms: **macOS, Linux, and Windows**. Desktop builds target macOS (Apple Silicon and Intel),
+Linux (x64), and Windows (x64); see [desktop/README.md](desktop/README.md) for build details.
 
 On macOS or Linux:
 
 ```bash
 curl -LsSf https://raw.githubusercontent.com/microsoft/FreeHand/main/install.sh | sh
+```
+
+On Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/Dadebr2/FreeHand/windows-native/install.ps1 | iex
 ```
 
 Or install from [PyPI](https://pypi.org/project/freehand-ai/) (Python 3.10+):
