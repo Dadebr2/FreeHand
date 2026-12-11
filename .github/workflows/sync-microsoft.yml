@@ -2,7 +2,7 @@ name: Sync Microsoft FreeHand
 
 on:
   schedule:
-    - cron: '23 * * * *'
+    - cron: '23 9 * * *'
   workflow_dispatch:
 
 permissions:

@@ -60,7 +60,7 @@ The installer is `desktop/dist/Freehand-Setup-0.1.5.exe`. In Settings → Models
 load models from your running gateway, choose a model and effort it supports, then make the connection the default.
 ACP client-supplied MCP servers require Unix sockets and are unavailable in the native Windows build.
 
-The [upstream sync](../../actions/workflows/sync-microsoft.yml) checks Microsoft's `main` hourly and opens one PR
+The [upstream sync](../../actions/workflows/sync-microsoft.yml) checks Microsoft's `main` daily at 09:23 UTC and opens one PR
 from this fork's `main` into `windows-native` when updates are available. Use **Create a merge commit** on that PR.
 After a PR is merged, download the x64 installer and its SHA-256 checksum from the latest successful
 [Windows installer run](../../actions/workflows/windows-installer.yml), under **Artifacts**.
