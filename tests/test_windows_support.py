@@ -16,6 +16,27 @@ from freehand.runtime import agent as rt
 from freehand.runtime import osutil, shellenv
 
 
+@pytest.mark.skipif(not osutil.IS_WINDOWS, reason="Uses the Windows console API")
+def test_background_daemon_children_inherit_a_windowless_console(tmp_path):
+    # Launch an ordinary console child, like the git probes for a new session. SW_HIDE protects the desktop
+    # if the bug returns; GetConsoleWindow still detects a newly allocated (even hidden) window.
+    probe = tmp_path / "console.py"
+    probe.write_text(
+        "import ctypes, os, subprocess, sys\n"
+        "if len(sys.argv) == 1:\n"
+        "    si = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=subprocess.SW_HIDE)\n"
+        "    subprocess.run([sys.executable, __file__, str(os.getpid())], startupinfo=si, check=True, timeout=10)\n"
+        "else:\n"
+        "    kernel = ctypes.windll.kernel32\n"
+        "    members = (ctypes.c_ulong * 16)()\n"
+        "    n = kernel.GetConsoleProcessList(members, len(members))\n"
+        "    assert int(sys.argv[1]) in members[:n] and not kernel.GetConsoleWindow()\n",
+        encoding="utf-8",
+    )
+    subprocess.run([sys._base_executable, str(probe)], capture_output=True, check=True, timeout=20,
+                   **osutil.detached_popen_kwargs())
+
+
 def test_file_lock_blocks_concurrent_acquisition_and_releases(tmp_path):
     lock = tmp_path / "sub" / "test.lock"
     assert not osutil.is_file_locked(lock)

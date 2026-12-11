@@ -293,10 +293,8 @@ def popen_group_kwargs(*, hide_window: bool = True) -> dict[str, Any]:
 
 def detached_popen_kwargs() -> dict[str, Any]:
     """Popen kwargs for a background daemon that outlives its parent without flashing a Windows console."""
-    if not IS_WINDOWS:
-        return {"start_new_session": True}
-    flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW
-    return {"creationflags": flags}
+    # DETACHED_PROCESS overrides CREATE_NO_WINDOW: children such as git then get a new console each time.
+    return popen_group_kwargs()
 
 
 def create_process_job() -> int | None:
