@@ -1,0 +1,56 @@
+name: Windows installer
+
+on:
+  pull_request:
+    branches: [windows-native]
+    types: [closed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: >-
+      github.repository == 'Dadebr2/FreeHand' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/windows-native') ||
+       github.event.pull_request.merged == true)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: desktop
+    env:
+      UV_PYTHON: '3.12'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: uv sync --locked
+      - run: npm ci
+      - run: npm run test:build-deps
+      - run: npm run test:updates
+      - run: npm run dist -- --win --publish never
+      - name: Check the packaged CLI and checksum the installer
+        run: |
+          & './dist/win-unpacked/resources/freehand/freehand.exe' --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $setup = @(Get-ChildItem -File dist/Freehand-Setup-*.exe)
+          if ($setup.Count -ne 1) { throw 'Expected exactly one NSIS installer' }
+          $hash = (Get-FileHash -LiteralPath $setup[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($setup[0].Name)" | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Freehand-Windows-x64-${{ github.run_number }}
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            desktop/dist/Freehand-Setup-*.exe
+            desktop/dist/SHA256SUMS.txt

@@ -1,0 +1,52 @@
+name: Sync Microsoft FreeHand
+
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency: sync-microsoft-main
+
+jobs:
+  sync:
+    if: github.repository == 'Dadebr2/FreeHand' && github.ref == 'refs/heads/windows-native'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Sync main and open or reuse the Windows PR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          case "$(gh api "$repo/compare/main...microsoft:main" --jq '.status')" in
+            identical) echo 'main already matches Microsoft.' ;;
+            ahead) gh api --method POST "$repo/merge-upstream" -f branch=main ;;
+            *) echo '::error::Fork main has its own commits. Resolve the divergence before syncing.'; exit 1 ;;
+          esac
+
+          pending=$(gh api "$repo/compare/windows-native...main" --jq '.ahead_by')
+          if [[ "$pending" == 0 ]]; then
+            echo 'Windows already contains main.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          pulls="$repo/pulls?base=windows-native&head=$GITHUB_REPOSITORY_OWNER:main"
+          pr=$(gh api "$pulls&state=open" --jq '.[0].html_url // empty')
+          if [[ -z "$pr" ]]; then
+            tip=$(gh api "$repo/git/ref/heads/main" --jq '.object.sha')
+            last=$(gh api "$pulls&state=closed&per_page=1" --jq '.[0] | select(.merged_at != null) | .head.sha')
+            if [[ "$tip" == "$last" ]]; then
+              echo 'This revision of main was already merged.' >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            pr=$(gh api --method POST "$repo/pulls" -f base=windows-native -f head=main \
+              -f title='Sync Microsoft FreeHand into windows-native' \
+              -f body='Review upstream changes and use **Create a merge commit** to preserve the Microsoft history.' \
+              --jq '.html_url')
+          fi
+          echo "Review the upstream changes: $pr" >> "$GITHUB_STEP_SUMMARY"
