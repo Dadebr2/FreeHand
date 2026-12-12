@@ -293,7 +293,10 @@ function createWindow(url) {
         fs.writeFileSync(process.env.FREEHAND_DESKTOP_SHOT, (await win.webContents.capturePage()).toPNG());
       }
       console.log(JSON.stringify(report));
-      app.exit(report.page && report.ready && report.bridge === "function" ? 0 : 1);
+      const ready = report.page && report.ready && report.bridge === "function";
+      // An isolated acceptance test can keep the hidden window open for keyboard and command checks.
+      if (ready && process.env.FREEHAND_HOME && process.env.FREEHAND_DESKTOP_SMOKE_HOLD === "1") return;
+      app.exit(ready ? 0 : 1);
     });
   }
   if (!SMOKE) {
@@ -323,7 +326,7 @@ ipcMain.handle("pick-folder", (event) => { assertTrusted(event); return pickFold
 ipcMain.handle("last-folder", (event) => { assertTrusted(event); return selectedFolder(); });
 ipcMain.on("folder", (event, folder) => { if (trusted(event)) rememberFolder(folder); });
 ipcMain.on("focus", (event) => {                     // a notification of the page was clicked
-  if (!trusted(event) || !win) return;
+  if (SMOKE || !trusted(event) || !win) return;
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
@@ -337,7 +340,7 @@ const notices = createNotices({ BrowserWindow, screen, platform: process.platfor
   if (id) tell("session", id);
 } });
 ipcMain.on("notify", (event, title, body, id, look) => {
-  if (!trusted(event) || !win || win.isFocused()) return;
+  if (SMOKE || !trusted(event) || !win || win.isFocused()) return;
   look = look && typeof look === "object" ? look : {};
   void notices.show({ title: String(title || "Freehand").slice(0, 200), body: String(body || "").slice(0, 500),
                       id: String(id || ""), ok: Boolean(look.ok), dark: Boolean(look.dark),
@@ -347,7 +350,7 @@ ipcMain.on("notice-resize", (event, height) => notices.resized(event.sender, hei
 ipcMain.on("notice-open", (event, id) => notices.clicked(event.sender, id));
 ipcMain.on("notice-pointer", (event, over) => notices.pointer(event.sender, over));
 ipcMain.on("attention", (event) => {                 // a turn ended while the person was looking elsewhere
-  if (!trusted(event) || !win || win.isFocused()) return;
+  if (SMOKE || !trusted(event) || !win || win.isFocused()) return;
   unseenTurns += 1;
   if (app.dock) app.dock.setBadge(String(unseenTurns)); else win.flashFrame(true);
 });
@@ -489,6 +492,7 @@ async function launchWithRecovery() {
     } else {
       error = nativeText("The bundled CLI is missing. Reinstall Freehand, or choose an existing CLI for development.");
     }
+    if (SMOKE) { console.error("Could not launch the smoke-test service."); app.exit(1); return; }
     const answer = await dialog.showMessageBox({ type: "error", title: nativeText("Freehand recovery"),
       message: nativeText("The local service could not start"),
       detail: error + "\n\n" + nativeText("Conversations and credentials were not removed."),
