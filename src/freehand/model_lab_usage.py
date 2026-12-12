@@ -124,7 +124,8 @@ def usage(cwd: Path, *, journal: Path | None = None) -> dict:
     if journal is not None:
         rows, clipped = _tail(journal)
         partial |= clipped
-        latest = next((row for _, row in reversed(rows) if row.get("purpose") != "compaction"), None)
+        detached = ("compaction", "research", "objective_goal", "objective_review")
+        latest = next((row for _, row in reversed(rows) if row.get("purpose") not in detached), None)
         if latest is not None:
             context = _context(latest)
     return {"models": sorted(model_rows.values(), key=lambda item: (-item["calls"], item["model"])),

@@ -22,6 +22,9 @@ def foreground_swarm(args):
 
 
 def run(ctl, name, args):
+    if name in ("browser", "research"):
+        from freehand import research
+        return research.command(ctl, name, args)
     if name == "automate":
         from freehand.runtime import auth
         from freehand.schedules_model import for_profile

@@ -1118,6 +1118,10 @@ class Agent:
         disk = read_json(self.state_dir / "meta.json", None)
         theirs = disk.get("transcript_sha") if isinstance(disk, dict) else None
         if not theirs or theirs == self.transcript_sha:
+            # Another Desktop or ACP client may have used a separate model context without
+            # modifying the transcript. Preserve this conversation's context measurement.
+            if isinstance(disk, dict):
+                self.refresh_usage(disk)
             return changed
         try:
             if sha((self.h / "transcript.json").read_bytes()) != theirs:
@@ -1127,6 +1131,13 @@ class Agent:
         self.load_state()
         self.context_est = None
         return True
+
+    def refresh_usage(self, disk: dict[str, Any]) -> None:
+        count = disk.get("model_calls")
+        if type(count) is int and count > self.meta["model_calls"]:
+            totals = ("model_calls", "input_tokens", "cached_tokens", "cache_write_tokens", "output_tokens",
+                      "reasoning_tokens", "cost_usd", "cost_known", "model_latency_s", "tool_calls", "bash_calls")
+            self.meta.update({key: disk[key] for key in totals if key in disk})
 
     def save_meta(self) -> None:
         self.meta["elapsed_s"] = round(now() - self.meta["t0"], 1)
@@ -1414,7 +1425,7 @@ class Agent:
         if self._req is not None:
             self.trace.response(self._req, ok, **fields)
 
-    def account(self, resp: dict[str, Any]) -> None:
+    def account(self, resp: dict[str, Any], *, purpose: str = "") -> None:
         u = resp.get("usage") or {}
         inp = int(u.get("input_tokens") or 0)
         cached = int(((u.get("input_tokens_details") or {}).get("cached_tokens")) or 0)
@@ -1448,11 +1459,13 @@ class Agent:
         m["last_context_tokens"] = inp
         self.context_est = None
         m["model_latency_s"] = round(m["model_latency_s"] + float(resp.get("_latency_s") or 0), 1)
+        if self._compacting:
+            purpose = "compaction"
         self.journal("model_call", request=self._req, model=resp.get("model"), request_model=priced,
                      model_call_id=uuid.uuid4().hex, context_window=self.cfg.get("context_window"),
                      context_tokens=None if u.get("_input_unreported") else u.get("input_tokens"),
                      provider=self.cfg.get("provider"), connection_id=self.cfg.get("connection_id"),
-                     **({"purpose": "compaction"} if self._compacting else {}),
+                     **({"purpose": purpose} if purpose else {}),
                      status=resp.get("status"), input_tokens=inp, cached_tokens=cached,
                      cache_write_tokens=written,
                      output_tokens=out, reasoning_tokens=reasoning, cost_usd=round(cost, 6) if has_cost else None,

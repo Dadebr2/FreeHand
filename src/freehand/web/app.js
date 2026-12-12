@@ -4179,7 +4179,7 @@ async function send(mode = "steer") {
   }
   const text = input.value.trim();
   if (!text && !view.images.length && !view.files.length) return;
-  const localOnly = /^\/(?:plan|goal|handoff|automate|review\s+--independent)(?:\s|$)/i.test(text);
+  const localOnly = /^\/(?:plan|goal|handoff|automate|browser|research|review\s+--independent)(?:\s|$)/i.test(text);
   if (localOnly && (view.images.length || view.files.length || mode === "queue")) {
     notice("Send this command directly, without attachments or queuing.");
     return;

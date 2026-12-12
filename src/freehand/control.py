@@ -671,7 +671,7 @@ class Controller:
             try:
                 if command[0] == "swarm" and localcommands.foreground_swarm(command[1]):
                     result = self.swarm_turn(text, command[1])
-                elif command[0] in {"plan", "goal", "handoff", "review"}:
+                elif command[0] in {"plan", "goal", "handoff", "review", "browser", "research"}:
                     result = self.exclusive_command(*command)
                 else:
                     result = localcommands.run(self, *command)

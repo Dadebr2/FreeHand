@@ -217,10 +217,13 @@ def test_model_usage_fork_dedup_and_context(tmp_path):
               "output_tokens": 4, "context_window": 32000, "connection_id": "current"}
     compact = {"kind": "model_call", "purpose": "compaction", "model": "compact", "input_tokens": 800}
     journal("001", project, [first])
-    current = journal("002", project, [first, second, compact, {"kind": "user", "text": "secret fixture"}])
+    isolated = [{**compact, "purpose": purpose, "model": purpose} for purpose in
+                ("research", "objective_goal", "objective_review")]
+    current = journal("002", project, [first, second, compact, *isolated, {"kind": "user", "text": "secret fixture"}])
     journal("003", tmp_path / "other", [{**first, "input_tokens": 1000}])
     result = model_lab.dispatch(project, "usage", journal=current)
     by_model = {row["model"]: row for row in result["models"]}
+    assert all(by_model[row["model"]]["input_tokens"] == 800 for row in isolated)
     assert by_model["served"]["calls"] == 1 and by_model["served"]["input_tokens"] == 50
     assert result["context"] == {"input_tokens": 0, "limit_tokens": 32000, "model": "other", "source": "provider"}
     assert "secret fixture" not in json.dumps(result)

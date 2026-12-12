@@ -17,6 +17,8 @@ from freehand.runtime import auth
 
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
 LOCAL = {
+    "browser": "Read public HTTPS pages locally · /browser open URL",
+    "research": "Synthesize supplied URLs with verified excerpts · /research question -- URL [URL ...]",
     "automate": "Preview and manage local scheduled prompts while Desktop runs · /automate help",
     "plan": "Set and track the steps for this conversation · /plan help",
     "goal": "Define criteria, work on a goal and verify evidence · /goal help",

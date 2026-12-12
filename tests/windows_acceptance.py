@@ -71,6 +71,8 @@ def check_acp(launcher, env, project, version):
             assert "No schedules." in local("/automate status")
             state = json.loads((Path(env["FREEHAND_HOME"]) / "schedules.json").read_text(encoding="utf-8"))
             assert not state["jobs"] and len(state["previews"]) == 1
+            assert "Browser page cleared." in local("/browser clear")
+            assert "/research" in local("/research")
         finally:
             child.stdin.close()
             try:
