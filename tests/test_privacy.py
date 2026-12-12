@@ -49,3 +49,23 @@ def test_personal_paths_and_reserved_addresses():
     assert privacy.inspect(b"person@example.org") == set()
     assert privacy.inspect(b"C:" + br"\Users\fixture\file") == {"pasta pessoal"}
     assert privacy.inspect(b"-----BEGIN " + b"PRIVATE KEY-----") == {"possível credencial"}
+
+
+def test_diff_markers_are_not_part_of_added_email_addresses(tmp_path):
+    git = repository(tmp_path)
+    source = tmp_path / "example.py"
+    source.write_text("@pytest.mark.parametrize('x', [1])\ndef test_sample(x):\n    assert x\n", encoding="utf-8")
+    git("add", "example.py")
+    assert not privacy.scan(tmp_path)
+    git("commit", "-m", "Add a parameterized test")
+    assert not privacy.scan(tmp_path, outgoing=True)
+    source.write_text("+owner@" + "private.org", encoding="utf-8")
+    git("add", "example.py")
+    assert privacy.scan(tmp_path) == {"e-mail"}
+
+
+@pytest.mark.parametrize("prefix", ["    ", "- ", "+"])
+def test_outgoing_message_indentation_is_not_a_diff_marker(tmp_path, prefix):
+    git = repository(tmp_path)
+    git("commit", "--allow-empty", "-m", "Fixture subject", "-m", prefix + "fixture@" + "private.org")
+    assert privacy.scan(tmp_path, outgoing=True) == {"e-mail"}

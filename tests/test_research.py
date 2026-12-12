@@ -56,7 +56,7 @@ def test_rejects_mixed_dns_answers_before_connecting(monkeypatch):
 
 
 @pytest.mark.parametrize("location", [
-    "http://example.com/", "https://[::1]/", "///example.net/", "https://a@x.org/", "https://[broken.net/",
+    "http://example.com/", "https://[::1]/", "///example.net/", "https://a@example.org/", "https://[broken.net/",
 ])
 def test_rechecks_redirect_before_second_request(monkeypatch, location):
     hits = []

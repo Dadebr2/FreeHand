@@ -54,9 +54,12 @@ def scan(root: Path, *, outgoing=False, message=""):
     options = ("--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=0", "--diff-filter=ACMT")
     flags = inspect(message.encode())
     if outgoing:
-        # Include intermediate commits, even when a later commit removed the sensitive text.
-        patch = _read(root, "log", "--format=identity %ae %ce%n%B", "--diff-merges=first-parent", "-p", *options,
-                      "HEAD", "--not", "--remotes", "--")
+        # A diff filter hides empty and deletion-only commits. Always inspect their metadata too.
+        revisions = ("HEAD", "--not", "--remotes", "--")
+        metadata = _read(root, "log", "--no-notes", "--format=%ae %ce%n%B", "--no-patch", *revisions)
+        flags.update(inspect(metadata))
+        patch = _read(root, "log", "--format=", "--no-notes", "--diff-merges=first-parent",
+                      "-p", *options, *revisions)
     else:
         for name in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"):
             flags.update(inspect(_read(root, "var", name)))
@@ -64,8 +67,9 @@ def scan(root: Path, *, outgoing=False, message=""):
     for row in patch.splitlines():
         if row.startswith((b"+++ b/", b"diff --git a/")) and PROFILE.search(row[6:]):
             flags.add("arquivo privado")
-        if row.startswith(b"+") or (outgoing and not row.startswith((b"-", b" "))):
-            flags.update(inspect(row))
+        if row.startswith(b"+"):
+            # The added-line marker is not part of a decorator or email address.
+            flags.update(inspect(row[1:]))
     return flags
 
 
