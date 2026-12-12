@@ -288,3 +288,26 @@ def test_git_tree_does_not_keep_snapshot_pipes_open(tmp_path, cancel):
         assert not marker.exists()
     finally:
         timer.cancel()
+
+
+def test_unchanged_checkpoint_reuses_tree_with_distinct_history(repo, monkeypatch):
+    path = repo.workdir / "example"
+    path.write_text("original")
+    first = repo.checkpoint("one")
+    assert first
+    calls = []
+    execute = network.run_git
+
+    def log(command, **kwargs):
+        calls.extend(command)
+        return execute(command, **kwargs)
+
+    with monkeypatch.context() as m:
+        m.setattr(network, "run_git", log)
+        second = repo.checkpoint("two")
+    assert second and first != second
+    assert "fast-import" not in calls and "read-tree" not in calls
+    assert repo._git("rev-parse", second + "^").strip() == first
+    assert repo._git("rev-parse", second + "^{tree}") == repo._git("rev-parse", first + "^{tree}")
+    path.write_text("changed")
+    assert len(repo.diff(second)["files"]) == 1

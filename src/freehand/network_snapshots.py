@@ -75,7 +75,8 @@ def _ordered(pool, fn, iterable):
         if not queued:
             return
         future = queued.popleft()
-        while not wait((future,), timeout=POLL_S if signal is not None else None).done:
+        while not future.done():
+            wait((future,), timeout=POLL_S if signal is not None else None)
             check_cancelled()
         check_cancelled()
         yield future.result()
@@ -211,13 +212,15 @@ def _scan(root, excluded, db=None):
 def _read(root, path, stamp):
     check_cancelled()
     with (root / path).open("rb") as stream:
-        data = bytearray()
-        while len(data) <= stamp[0]:
-            check_cancelled()
-            chunk = stream.read(min(64 * 1024, stamp[0] + 1 - len(data)))
-            if not chunk:
-                break
-            data.extend(chunk)
+        data = stream.read(min(stamp[0] + 1, 256 * 1024))
+        if len(data) < stamp[0]:
+            data = bytearray(data)
+            while len(data) < stamp[0]:
+                check_cancelled()
+                chunk = stream.read(min(256 * 1024, stamp[0] + 1 - len(data)))
+                if not chunk:
+                    break
+                data.extend(chunk)
         check_cancelled()
         info = os.fstat(stream.fileno())
     check_cancelled()
@@ -302,9 +305,15 @@ def commit(store, message, exclusions, limit, literal, error, recheck, git_execu
     verify = set(recheck)
     changed = sorted(p for p in files if p in verify or p not in tracked or files[p] != prior.get(p))
     check_cancelled()
-    if head and not changed and tracked == files.keys() and message == "now":
+    if head and not changed and tracked == files.keys():
         store.unavailable = missing
-        return head
+        if message == "now":
+            return head
+        # Keep a unique checkpoint per turn, reusing the verified tree without importing or rebuilding the index.
+        revision = store._git("commit-tree", head + "^{tree}", "-p", head, "-m", message).strip()
+        store._git("update-ref", "HEAD", revision, head)
+        write_text(cache, json.dumps({"commit": revision, "files": files}))
+        return revision
     branch = store._git("symbolic-ref", "HEAD").strip()
     # Fast-import writes inside the existing private repository, never in the project.
     # Stream bounded batches. A large first checkpoint must not need a second uncompressed copy.
