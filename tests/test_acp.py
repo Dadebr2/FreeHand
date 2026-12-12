@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from fakes import FakeResponses, call, say
-from freehand import acp_mcp, session
+from freehand import acp, acp_mcp, providercatalog, session
 
 
 requires_client_mcp = pytest.mark.skipif(not acp_mcp.supported(), reason="client MCP needs the Unix socket bridge")
@@ -126,6 +126,72 @@ def configure(srv):
                             "model": "offline", "session_titles": "off"})
 
 
+def test_new_overlaps_catalog_with_controller_and_reuses_fresh_catalog(monkeypatch, tmp_path):
+    session.write_settings({"api_base": "http://127.0.0.1:1", "auth": "none", "model": "offline"})
+    requested = threading.Event()
+    controller_started = threading.Event()
+    calls = []
+    rows = {"fixture/fast": {"id": "fixture/fast", "name": "Fast", "efforts": ["low"]}}
+
+    def fetch(target):
+        calls.append(target)
+        requested.set()
+        assert controller_started.wait(5)
+        return rows
+
+    original = acp.control.Controller
+
+    def controller(*args):
+        assert requested.wait(5), "catalog discovery must start before controller setup completes"
+        controller_started.set()
+        return original(*args)
+
+    monkeypatch.setattr(providercatalog, "_fetch", fetch)
+    monkeypatch.setattr(acp.control, "Controller", controller)
+    server = acp.Server(lambda _: None)
+    params = {"cwd": str(tmp_path), "mcpServers": []}
+    try:
+        first = server.open(params, load=False)
+        second = server.open(params, load=False)
+        assert first["sessionId"] != second["sessionId"]
+        assert [m["modelId"] for m in second["models"]["availableModels"]] == ["offline", "fixture/fast"]
+        assert len(calls) == 1
+    finally:
+        server.close()
+
+
+def test_load_refreshes_expired_catalog_during_replay(monkeypatch, tmp_path):
+    session.write_settings({"api_base": "http://127.0.0.1:1", "auth": "none", "model": "offline"})
+    monkeypatch.setattr(providercatalog, "_fetch", lambda _: {"old": {"id": "old", "name": "Old"}})
+    server = acp.Server(lambda _: None)
+    params = {"cwd": str(tmp_path), "mcpServers": []}
+    requested = threading.Event()
+    replayed = threading.Event()
+
+    def fetch(_):
+        requested.set()
+        assert replayed.wait(5)
+        return {"new": {"id": "new", "name": "New"}}
+
+    original = acp.Conversation.replay
+
+    def replay(conversation):
+        assert requested.wait(5), "expired catalog must be requested while replay can still run"
+        original(conversation)
+        replayed.set()
+
+    try:
+        opened = server.open(params, load=False)
+        assert [m["modelId"] for m in opened["models"]["availableModels"]] == ["offline", "old"]
+        monkeypatch.setattr(providercatalog, "TTL_S", 0)
+        monkeypatch.setattr(providercatalog, "_fetch", fetch)
+        monkeypatch.setattr(acp.Conversation, "replay", replay)
+        loaded = server.open({**params, "sessionId": opened["sessionId"]}, load=True)
+        assert [m["modelId"] for m in loaded["models"]["availableModels"]] == ["offline", "new"]
+    finally:
+        server.close()
+
+
 def test_dynamic_models_and_effort_stay_in_session(peers, tmp_path):
     srv = FakeResponses([[say("offline answer")]])
     catalog_requests = []
@@ -210,6 +276,17 @@ def test_acp_registered_local_command_does_not_require_credentials(peers, tmp_pa
     result = peer.response(peer.prompt(sid, "/memory"))
     assert result["result"] == {"stopReason": "end_turn"}
     assert updates(peer, "agent_message_chunk")
+
+
+def test_acp_renames_a_completed_plan_step_without_credentials(peers, tmp_path):
+    peer = peers()
+    peer.initialize()
+    sid = peer.new(tmp_path)
+    for command in ("/plan add Inspect result", "/plan done 1", "/plan rename 1 Inspect fixture output"):
+        result = peer.response(peer.prompt(sid, command))
+        assert result["result"] == {"stopReason": "end_turn"}
+    assert any("1. [x] Inspect fixture output" in update["content"]["text"]
+               for update in updates(peer, "agent_message_chunk"))
 
 
 def updates(peer, kind):

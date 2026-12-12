@@ -7,7 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
-from typing import Any
+from typing import Any, Callable
 import uuid
 import urllib.error
 
@@ -209,11 +209,11 @@ def clean_models(models: Any) -> list[str]:
     return clean
 
 
-def saved_models(cfg: dict) -> list[str] | None:
+def saved_models(cfg: dict, *, settings: dict | None = None) -> list[str] | None:
     """The model list saved for the connection a config names, when the profile still describes the same
     service: an old session whose profile's endpoint was edited keeps discovering, as does a config without
     a connection or with a gateway that changed."""
-    profiles = session.load_settings().get("connections")
+    profiles = (session.load_settings() if settings is None else settings).get("connections")
     profile = profiles.get(cfg.get("connection_id")) if isinstance(profiles, dict) else None
     models = profile.get("models") if isinstance(profile, dict) else None
     if not isinstance(models, list) or not models or not all(isinstance(m, str) and m for m in models):
@@ -385,12 +385,13 @@ def models(request: dict, cwd: Path) -> dict:
         raise WorkbenchError(message, 502, code="discovery_" + code) from None
 
 
-def model_catalog(config: dict, *, refresh: bool = False, offline: bool = False) -> dict:
+def model_catalog(config: dict, *, refresh: bool = False, offline: bool = False, settings: dict | None = None,
+                  discover: Callable | None = None) -> dict:
     """Shared desktop/ACP picker. A successful provider response replaces its previous model list."""
     current = config.get("model")
     source = "fallback"
     rows = None
-    names = saved_models(config)
+    names = saved_models(config, settings=settings)
     if names is not None:
         source = "saved"
         metadata = providercatalog.cached_models(config) or {}
@@ -400,7 +401,7 @@ def model_catalog(config: dict, *, refresh: bool = False, offline: bool = False)
         if rows is not None:
             source = "cache"
     elif providercatalog.endpoint(config):
-        snapshot = providercatalog.discover(config, refresh=refresh)
+        snapshot = (discover or providercatalog.discover)(config, refresh=refresh)
         if snapshot is not None:
             rows, source = snapshot
     else:

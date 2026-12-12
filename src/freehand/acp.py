@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import binascii
 import contextlib
+from concurrent.futures import Future
 import json
 import os
 import queue
@@ -18,9 +19,35 @@ from pathlib import Path
 from typing import Any, Callable
 
 from freehand import __version__, acp_mcp, connections, control, display, jobs, localcommands, mcp, session, usercommands
+from freehand import providercatalog
 from freehand.runtime.agent import image_part
 
 MAX_BYTES = 16 * 1024 * 1024
+
+
+def start_catalog(config: dict, settings: dict) -> Callable | None:
+    """Overlap an HTTP catalog lookup with the filesystem work of opening this conversation."""
+    target = providercatalog.endpoint(config)
+    if target is None or connections.saved_models(config, settings=settings) is not None:
+        return None
+    connection = config.get("connection_id") or "current"
+    future: Future = Future()
+
+    def fetch() -> None:
+        try:
+            future.set_result(providercatalog.discover(config))
+        except Exception as exc:
+            future.set_exception(exc)
+
+    def result(current: dict, *, refresh: bool = False):
+        if (not refresh and connection == (current.get("connection_id") or "current")
+                and target == providercatalog.endpoint(current)):
+            return future.result()
+        # The controller may have read a newer config. Resolve the route it actually opened.
+        return providercatalog.discover(current, refresh=refresh)
+
+    threading.Thread(target=fetch, name="freehand-acp-catalog", daemon=True).start()
+    return result
 
 
 class RpcError(Exception):
@@ -255,10 +282,11 @@ class Conversation:
     def expand_command(self, text: str) -> str | None:
         return usercommands.expand(self.ctl.cwd, text, project=self.project_commands())
 
-    def models(self) -> dict[str, dict[str, Any]]:
-        cfg = self.ctl.agent.cfg
+    def models(self, *, settings: dict | None = None, discover: Callable | None = None) -> dict[str, dict[str, Any]]:
+        with self.ctl.lock:
+            cfg = dict(self.ctl.agent.cfg)
         try:
-            listed = self.ctl.model_catalog()["models"]
+            listed = connections.model_catalog(cfg, settings=settings, discover=discover)["models"]
         except (LookupError, OSError, ValueError):
             listed = []
         models = {entry["id"]: entry for entry in listed}
@@ -268,13 +296,14 @@ class Conversation:
             current_entry = {"name": current, "efforts": session.model_efforts(cfg, current)}
         return {current: current_entry, **models}
 
-    def options(self, models: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    def options(self, models: dict[str, dict[str, Any]], *, profiles: dict | None = None) -> list[dict[str, Any]]:
         cfg = self.ctl.agent.cfg
         model = cfg["model"]
         options = [{"id": "model", "name": "Model", "category": "model", "type": "select",
                     "currentValue": model, "options": [{"value": m, "name": entry["name"]}
                                                        for m, entry in models.items()]}]
-        profiles = self.profiles()
+        if profiles is None:
+            profiles = self.profiles()
         current = cfg.get("connection_id") or "current"
         if len(profiles) > 1 and current in profiles:
             options.append({"id": "connection", "name": "Connection", "type": "select",
@@ -494,10 +523,22 @@ class Server:
             directory = session.create(cwd, interactive=True, overrides=overrides)
         broker = acp_mcp.Broker(directory, specs)
         try:
+            settings = session.read_settings()
+            profiles = connections.materialize(settings)["connections"]
+            discover = None
+            if not load:
+                # Only the config just written by session.create can start discovery before the controller opens.
+                # A saved session must first pass the controller's busy check.
+                with contextlib.suppress(OSError, ValueError):
+                    created = json.loads((directory / "config.json").read_text(encoding="utf-8"))
+                    if isinstance(created, dict):
+                        discover = start_catalog(created, settings)
             ctl = control.Controller(directory, cwd)
             if ctl.locked_elsewhere():
                 raise RpcError(-32000, "Session is running in another Freehand process.")
-            known = acp_mcp.servers(session.load_settings(), directory)
+            if load:
+                discover = start_catalog(dict(ctl.agent.cfg), settings)
+            known = acp_mcp.servers(settings, directory)
             names = [name for name, spec in known.items() if not spec.get("_acp_removed")]
             ctl.mcp_names = names
             if load and not ctl.fresh:
@@ -506,11 +547,11 @@ class Server:
                                    + (mcp.note(names, session.own_command() + " mcp") if names else "No MCP servers.")
                                    + "\n</context>")
             conv = Conversation(ctl, broker, self.write)
-            listed = conv.models()
-            setup = {"configOptions": conv.options(listed), "models": conv.legacy_models(listed)}
             if load:
                 conv.replay()
-            elif choice:
+            listed = conv.models(settings=settings, discover=discover)
+            setup = {"configOptions": conv.options(listed, profiles=profiles), "models": conv.legacy_models(listed)}
+            if not load and choice:
                 setup["_meta"] = {"freehand/modelProfile": model_lab.public_choice(choice)}
             self.sessions[directory.name] = conv
         except Exception:
