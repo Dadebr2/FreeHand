@@ -13,6 +13,41 @@ from concurrent.futures import ThreadPoolExecutor
 from freehand.runtime import osutil
 
 
+def run_git(command, *, cwd, env, timeout, cancelled=None):
+    """Bound a Git for Windows invocation, including helpers inheriting its pipes."""
+    if cancelled is not None and cancelled.is_set():
+        raise InterruptedError("Network checkpoint cancelled.")
+    job = osutil.create_process_job()
+    try:
+        proc = subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                encoding="utf-8", errors="replace", creationflags=subprocess.CREATE_NO_WINDOW)
+        try:
+            osutil.assign_process_job(job, proc)
+            deadline = time.monotonic() + timeout
+            while True:
+                if cancelled is not None and cancelled.is_set():
+                    raise InterruptedError("Network checkpoint cancelled.")
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(command, timeout)
+                try:
+                    out, err = proc.communicate(timeout=min(0.25, remaining) if cancelled is not None else remaining)
+                    return subprocess.CompletedProcess(command, proc.returncode, out, err)
+                except subprocess.TimeoutExpired:
+                    continue
+        except BaseException:
+            # subprocess.run on Windows can wait forever draining a pipe held by the Git launcher child.
+            osutil.kill_process_tree(proc, job)
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+            raise
+    finally:
+        osutil.close_process_job(job)
+
+
 def remote(path: Path) -> bool:
     if os.name != "nt":
         return False

@@ -895,7 +895,10 @@ class Controller:
             self.stopping = True
         if first:
             self.emit({"type": "stopping"})
+        snapshot = self._last_snap
         self.agent.cancel()
+        if snapshot is not None and snapshot is self._last_snap and not snapshot.is_set():
+            self.snaps.cancel_capture()
         cancel_swarm = self.cancel_swarm
         if cancel_swarm is not None:
             cancel_swarm()
@@ -975,6 +978,8 @@ class Controller:
     def changes(self, commit: str | None = None, to: str | None = None) -> dict[str, Any]:
         """A diff of the working directory: between two checkpoints of a turn, or (with neither) since the person's
         last message, which is what undo() would put back."""
+        if self.snaps.network and self._last_snap is not None and not self._last_snap.is_set():
+            return {"pending": True, "files": [], "patch": "", "label": ""}
         self._wait_snapshot()
         if self.snaps.disabled:
             return {"off": self.snaps.disabled, "files": [], "patch": "", "label": ""}

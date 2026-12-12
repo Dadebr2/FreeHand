@@ -133,3 +133,44 @@ def test_undo_detects_same_metadata_conflict_without_shared_temp(repo, monkeypat
         repo.undo(require_end=True)
     assert path.read_bytes() == b"other"
     assert repo.entries()[-1]["commit"] == head
+
+
+def test_preview_never_waits_for_network_capture(repo):
+    import threading
+    from types import SimpleNamespace
+    from freehand.control import Controller
+
+    pending = threading.Event()
+    session = SimpleNamespace(snaps=repo, _last_snap=pending)
+    assert Controller.changes(session) == {"pending": True, "files": [], "label": "", "patch": ""}
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows Git launcher")
+@pytest.mark.parametrize("cancel", [True, False])
+def test_git_tree_does_not_keep_snapshot_pipes_open(tmp_path, cancel):
+    import subprocess
+    import sys
+    import threading
+    import time
+
+    # The child keeps both pipes, just like the executable behind the Git for Windows launcher.
+    marker = tmp_path / "survived"
+    child = "import time,pathlib; time.sleep(5); pathlib.Path('survived').touch()"
+    launcher = ("import subprocess,sys,time,pathlib; "
+                f"subprocess.Popen([sys.executable, '-c', {child!r}], creationflags=subprocess.CREATE_NO_WINDOW); "
+                "pathlib.Path('started').touch(); time.sleep(9)")
+    signal = threading.Event()
+    timer = threading.Timer(2, signal.set)
+    if cancel:
+        timer.start()
+    try:
+        start = time.monotonic()
+        with pytest.raises(InterruptedError if cancel else subprocess.TimeoutExpired):
+            network.run_git([sys.executable, "-c", launcher], cwd=tmp_path, env=os.environ.copy(),
+                            timeout=15 if cancel else 2, cancelled=signal if cancel else None)
+        assert (tmp_path / "started").is_file()
+        assert time.monotonic() - start < 5
+        time.sleep(4)
+        assert not marker.exists()
+    finally:
+        timer.cancel()

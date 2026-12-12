@@ -5112,6 +5112,13 @@ const refreshChanged = guard(async () => {
   const load = sessionLoad, request = ++changesRequest;
   const data = await api(at("changes")).catch(() => ({ files: [] }));
   if (load !== sessionLoad || request !== changesRequest) return;
+  if (data.pending) {
+    if (view.pendingSnapshot !== view.session) toast("Preparando ponto de restauração de rede. Você pode cancelar a tarefa.");
+    view.pendingSnapshot = view.session;
+    setChanges(null);
+    return;
+  }
+  view.pendingSnapshot = null;
   setChanges({ files: data.files, label: data.label });
   if (view.drawer === "changes" && !view.drawerCommit) showChanges(null, null, true);
 });
@@ -5143,6 +5150,10 @@ const showChanges = guard(async (commit, to, background = false) => {
     return;
   }
   if (load !== sessionLoad || request !== drawerRequest || view.drawer !== "changes") return;
+  if (data.pending) {
+    $("drawer-body").replaceChildren(el("p", "lede", "Preparando ponto de restauração de rede…"));
+    return;
+  }
   diffData = { data, commit, to, key };
   drawChanges(same);
 });

@@ -98,6 +98,7 @@ class Snapshots:
         self.index = session_dir / "snapshots.json"
         self.workdir = workdir
         self.network = network_snapshots.remote(workdir)
+        self._capture = threading.local()
         self.unavailable: tuple[str, ...] = ()
         self.disabled: str | None = None
         self._permanent_disabled = False
@@ -154,10 +155,13 @@ class Snapshots:
             case += ["-c", "core.autocrlf=false"]
         with self._locked():
             try:
-                out = subprocess.run(
-                    [*GIT, *case, f"--git-dir={self.git_dir}", f"--work-tree={self.workdir}", *IDENTITY, *args],
-                    cwd=self.workdir, capture_output=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S,
-                    env=env)
+                cmd = [*GIT, *case, f"--git-dir={self.git_dir}", f"--work-tree={self.workdir}", *IDENTITY, *args]
+                if self.network and os.name == "nt":
+                    out = network_snapshots.run_git(cmd, cwd=self.workdir, env=env, timeout=TIMEOUT_S,
+                                                    cancelled=getattr(self._capture, "cancelled", None))
+                else:
+                    out = subprocess.run(cmd, cwd=self.workdir, capture_output=True, encoding="utf-8",
+                                         errors="replace", timeout=TIMEOUT_S, env=env)
             except FileNotFoundError:
                 self._permanent_disabled = True
                 raise SnapshotError("git is not installed") from None
@@ -298,8 +302,11 @@ class Snapshots:
         """checkpoint() in a thread of its own, so a turn's first model call does not wait for it; *then* gets the
         commit. The event is set once both are done: the agent runs no command before (Agent.tools_gate)."""
         done = threading.Event()
+        cancelled = threading.Event()
+        self._pending_capture = cancelled
 
         def run() -> None:
+            self._capture.cancelled = cancelled
             commit = None
             try:
                 if lock is not None:
@@ -314,6 +321,11 @@ class Snapshots:
                     done.set()
         threading.Thread(target=run, name="freehand-snapshot", daemon=True).start()
         return done
+
+    def cancel_capture(self) -> None:
+        pending = getattr(self, "_pending_capture", None)
+        if self.network and pending is not None:
+            pending.set()
 
     def checkpoint(self, label: str) -> str | None:
         """Record the files as they are before a turn. Returns the commit, or None when undo is unavailable."""
