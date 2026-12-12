@@ -1,6 +1,7 @@
 """User-controlled team runs. Only the controller can issue a shell grant or choose a provider."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import copy
 import json
 from pathlib import Path
@@ -43,13 +44,20 @@ def _trusted(ctl):
             and session.trust(ctl.cwd) is True)
 
 
+@contextmanager
 def _manager(ctl):
     with ctl.lock:
         if ctl.closed:
             raise ValueError("Session closed.")
-        if ctl.supervisor is None:
-            ctl.supervisor = swarm.SwarmSupervisor(ctl.dir / ".state" / "teams")
-        return ctl.supervisor
+        owner = ctl.supervisor
+        if owner is None or not owner.begin_control():
+            owner = swarm.SwarmSupervisor(ctl.dir / ".state" / "teams")
+            owner.begin_control()
+            ctl.supervisor = owner
+    try:
+        yield owner
+    finally:
+        owner.end_control()
 
 
 def _bindings(ctl, tools, worktree):
@@ -139,7 +147,11 @@ def handle(ctl, data):
         models = ctl.model_catalog()["models"]
         return {"models": [{"id": r["id"], "efforts": r["efforts"]} for r in models],
                 "skills": [r["name"] for r in session.skills(ctl.cwd, _trusted(ctl))]}
-    supervisor = _manager(ctl)
+    with _manager(ctl) as supervisor:
+        return _operate(ctl, supervisor, action, data)
+
+
+def _operate(ctl, supervisor, action, data):
     ident, worker = data.get("id") or None, data.get("worker") or None
     fields = (ident, worker, data.get("profile") if action == "start" else None)
     if not all(x is None or isinstance(x, str) for x in fields):

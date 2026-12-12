@@ -233,6 +233,7 @@ class SwarmSupervisor:
         self._checkout_gate = threading.Lock()
         self._fault = None
         self._closing = False
+        self._controls = None  # Standalone supervisors keep the writer until explicitly closed.
         try:
             self._profiles = self._store.read("profiles.json") or {}
             for path in self._store.root.glob("job-*.json"):
@@ -243,10 +244,12 @@ class SwarmSupervisor:
                 if not job or job.get("id") != key:
                     raise RuntimeError(f"Cannot read swarm job {key}; its snapshot was left intact.")
                 if job["outcome"] is None:
+                    before = deepcopy(job)
                     self._park(job)
-                    self._save(job)
-                else:
-                    self._jobs[key] = job
+                    if job != before:
+                        self._save(job)
+                        continue
+                self._jobs[key] = job
         except BaseException:
             self._store.close()
             raise
@@ -256,6 +259,25 @@ class SwarmSupervisor:
 
     def __exit__(self, *_):
         self.close()
+
+    def begin_control(self) -> bool:
+        """Pin the writer between selecting this supervisor and completing a controller request."""
+        with self._lock:
+            if self._closing:
+                return False
+            self._controls = (self._controls or 0) + 1
+            return True
+
+    def end_control(self):
+        with self._lock:
+            self._controls -= 1
+            self._release_idle()
+
+    def _release_idle(self):
+        # A paused team still needs its live grants. A completed team can be reloaded by either host.
+        if self._controls == 0 and not self._closing and not self._running and not self._grants:
+            self._closing = True
+            self._store.close()
 
     def _check_open(self):
         if os.environ.get("FREEHAND_SWARM_PARENT_SESSION"):
@@ -903,6 +925,8 @@ class SwarmSupervisor:
             finally:
                 if self._closing and not self._running:
                     self._store.close()
+                else:
+                    self._release_idle()
                 self._lock.notify_all()
         return False
 

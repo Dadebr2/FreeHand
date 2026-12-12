@@ -228,6 +228,12 @@ sys.exit(2)
             release.set()
         job = proc.stdout.strip()
         with swarm.SwarmSupervisor(root) as owner:
+            assert owner.status(job)["state"] == "interrupted"
+        checkpoint = root / f"job-{job}.json"
+        original = checkpoint.read_bytes()
+        with swarm.SwarmSupervisor(root) as owner:
+            # Polling an already recovered job must preserve its last-change timestamp.
+            assert checkpoint.read_bytes() == original
             with pytest.raises(RuntimeError, match="locked"):
                 swarm.SwarmSupervisor(root)
             status = owner.status(job)

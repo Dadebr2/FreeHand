@@ -32,6 +32,10 @@ them manually. Git worktrees share repository metadata and provide no security b
 After an interruption, inspect the affected files before adding `--ack` to a resume command. Closing the panel
 leaves the run active. Closing FreeHand can interrupt pending work.
 
+When Desktop and ACP share a conversation, the host running a team keeps exclusive control until its workers
+finish. Continue a paused team from that host. Opening the panel or listing completed runs releases the writer
+after the request. Either host can then load the saved results or start a new team.
+
 The existing synchronous `/swarm [2-4] goal` uses `freehand.swarm.SwarmManager` as before. Use
 `freehand.swarm.SwarmSupervisor` for background jobs. The supervisor has no CLI, ACP or web dependencies.
 

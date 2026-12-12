@@ -150,11 +150,54 @@ def test_named_worker_in_nested_checkout_passes_only_its_approved_path(tmp_path,
 
     with offline_model(reply) as (cfg, _, _):
         parent.cfg.update(cfg, workdir=str(source))
-        owner = teams._manager(ctl)
-        try:
+        with teams._manager(ctl) as owner:
             key = owner.start("Check", cwd=source, profile={"roles": [{"id": "writer"}]}, tasks={"writer": "Read"},
                               isolation="worktree", allow_shell=True, **teams._bindings(ctl, True, True))
             assert done(owner, key)["state"] == "completed"
             assert access == [None, "Unrecognized checkout.", "Unrecognized checkout."]
+
+
+def test_team_controls_share_idle_session_but_not_live_writer(tmp_path, offline_model):
+    entered = threading.Event()
+    finish = threading.Event()
+
+    def answer(data):
+        if "worker_count" in data:
+            return json.dumps(["Check"] * data["worker_count"])
+        if "worker_id" in data:
+            entered.set()
+            finish.wait(90)
+        return "Verified"
+
+    with offline_model(answer) as (config, _, _):
+        def controller():
+            return SimpleNamespace(lock=threading.RLock(), cwd=tmp_path, dir=tmp_path / "session", closed=False,
+                                   supervisor=None, agent=SimpleNamespace(cfg=config), history_for_swarm=lambda: [])
+
+        desktop, acp = controller(), controller()
+        try:
+            assert teams.handle(desktop, {"action": "state"})["jobs"] == []
+            with pytest.raises(ValueError, match="trust"):
+                teams.handle(acp, {"action": "start", "tools": True, "goal": "no permission"})
+            with teams._manager(desktop):
+                assert json.loads(localcommands.run(desktop, "swarm", "list")) == []
+                with pytest.raises(RuntimeError, match="locked"):
+                    teams.handle(acp, {"action": "state"})
+            start = {"action": "start", "workers": 1, "goal": "Check the evidence"}
+            key = teams.handle(acp, start)["job"]["id"]
+            assert entered.wait(60)
+            with pytest.raises(RuntimeError, match="locked"):
+                teams.handle(desktop, start)
+            assert json.loads(localcommands.run(acp, "swarm", "status " + key))["state"] == "running"
+            finish.set()
+            # No final control request or session shutdown should be needed to release the writer.
+            assert done(acp.supervisor, key)["state"] == "completed"
+            assert teams.handle(desktop, {"action": "state"})["job"]["id"] == key
+            next_key = teams.handle(desktop, start)["job"]["id"]
+            assert done(desktop.supervisor, next_key)["state"] == "completed"
+            assert teams.handle(acp, {"action": "state"})["job"]["id"] == next_key
         finally:
-            owner.close()
+            finish.set()
+            for ctl in (desktop, acp):
+                if ctl.supervisor is not None:
+                    ctl.supervisor.close()
