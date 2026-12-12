@@ -28,16 +28,23 @@ def endpoint(config: dict[str, Any]) -> tuple[str, str, str] | None:
         if provider not in (providers.RESPONSES, providers.CHAT) or mode not in ("auto", "none", "api_key"):
             return None
         base, env = config.get("api_base"), config.get("api_key_env")
-    if not isinstance(base, str):
+    if not isinstance(base, str) or not valid_address(base):
         return None
-    try:
-        url = urllib.parse.urlsplit(base)
-    except ValueError:
-        return None
-    if (url.scheme not in ("http", "https") or not url.hostname or url.username is not None or url.query
-            or url.fragment or url.hostname in ("api.openai.com", "chatgpt.com")):
+    if urllib.parse.urlsplit(base).hostname in ("api.openai.com", "chatgpt.com"):
         return None
     return base.rstrip("/"), str(env or "") if mode != "none" else "", mode
+
+
+def valid_address(base: str) -> bool:
+    if any(ord(ch) < 33 or ord(ch) == 127 for ch in base):
+        return False
+    try:
+        url = urllib.parse.urlsplit(base)
+        _ = url.port
+    except ValueError:
+        return False
+    return bool(url.scheme in ("http", "https") and url.hostname and url.username is None
+                and not url.query and not url.fragment and not any(ch in base for ch in "?#\\"))
 
 
 def _path(config: dict[str, Any], target: tuple[str, str, str]) -> Path:
@@ -89,17 +96,20 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _fetch(target: tuple[str, str, str]) -> dict[str, dict[str, Any]]:
-    base, env, _ = target
-    headers = {"Accept": "application/json", "User-Agent": auth.USER_AGENT}
-    if token := providers.api_key(env):
-        headers["Authorization"] = f"Bearer {token}"
+def opener_for(base: str) -> urllib.request.OpenerDirector:
     # Windows system proxies can intercept loopback requests to local model servers.
     local = urllib.parse.urlsplit(base).hostname in ("localhost", "127.0.0.1", "::1")
     proxy = urllib.request.ProxyHandler({}) if local else urllib.request.ProxyHandler()
-    opener = urllib.request.build_opener(proxy, _NoRedirect())
+    return urllib.request.build_opener(proxy, _NoRedirect())
+
+
+def _fetch(target: tuple[str, str, str]) -> dict[str, dict[str, Any]]:
+    base, env, mode = target
+    headers = {"Accept": "application/json", "User-Agent": auth.USER_AGENT}
+    if mode != "none" and (token := providers.api_key(env)):
+        headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(base + "/models", headers=headers)
-    with opener.open(request, timeout=TIMEOUT_S) as response:
+    with opener_for(base).open(request, timeout=TIMEOUT_S) as response:
         raw = response.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise ValueError("Model list is too large")

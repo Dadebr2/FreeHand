@@ -28,6 +28,7 @@ LOCAL = {
     "memory": "Find saved notes by keyword",
     "forget": "Remove a saved note by number",
     "swarm": "Parallel workers · /swarm [2-4] goal or /swarm --async [--tools] goal",
+    "model-lab": "Compare models, check usage and configure project profiles · /model-lab help",
     "team": "Manage reusable teams · list, save, delete",
     "insights": "Usage, cache, speed, cost and context edits",
 }

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -318,7 +319,7 @@ def mutate(request: dict) -> dict:
     return {"id": cid, "ok": True, "check_required": check_required}
 
 
-def picker_config(cid: str | None, cwd: Path) -> dict:
+def picker_config(cid: str | None, cwd: Path, *, model: str | None = None, effort: str | None = None) -> dict:
     """The config a new session would get were *cid* active: the models route answers what a saved connection's
     picker shows without activating it. The active connection's gateway and overrides must not leak into it."""
     data = materialize(session.read_settings())
@@ -335,7 +336,12 @@ def picker_config(cid: str | None, cwd: Path) -> dict:
     # A profile without an explicit model runs the provider's default (new_config sets it); current answers it.
     cfg.setdefault("model", session.DEFAULT_MODELS.get(prov.name))
     cfg["connection_id"] = cid
-    selected = select_model(cfg, cfg.get("model"))
+    selected = select_model(cfg, model or cfg.get("model"))
+    if model is not None:
+        if effort is not None:
+            require(effort in session.model_efforts(selected, model), "This model does not offer that reasoning effort.")
+            selected["reasoning_effort"] = effort
+        return selected
     if not cfg.get("model_options") and not any(cfg.get(k) is not None for k in session.MODEL_DEFAULT_KEYS):
         # These limits are inferred from the current model. A second selection must resolve its own limits.
         for key in ("model_defaults", "context_window", "max_output_tokens"):
@@ -357,6 +363,15 @@ def select_model(config: dict, model: str | None, *, advertised: dict | None = N
     return cfg
 
 
+def route_key(config: dict) -> str:
+    """Bind a profile to the resolved destination, including any account pin, without storing its address or key."""
+    model, accounts = config.get("model") or "", config.get("accounts") or {}
+    account = next(((prefix, name) for prefix, name in accounts.items()
+                    if prefix and name and model.startswith(prefix) and len(model) > len(prefix)), None)
+    binding = (*identity(config)[:4], account)
+    return sha256(json.dumps(binding, sort_keys=True).encode("utf-8")).hexdigest()
+
+
 def models(request: dict, cwd: Path) -> dict:
     from freehand import ui
     cfg = picker_config(request.get("id"), cwd)
@@ -370,7 +385,7 @@ def models(request: dict, cwd: Path) -> dict:
         raise WorkbenchError(message, 502, code="discovery_" + code) from None
 
 
-def model_catalog(config: dict, *, refresh: bool = False) -> dict:
+def model_catalog(config: dict, *, refresh: bool = False, offline: bool = False) -> dict:
     """Shared desktop/ACP picker. A successful provider response replaces its previous model list."""
     current = config.get("model")
     source = "fallback"
@@ -380,6 +395,10 @@ def model_catalog(config: dict, *, refresh: bool = False) -> dict:
         source = "saved"
         metadata = providercatalog.cached_models(config) or {}
         rows = {name: metadata.get(name, {"id": name, "name": name}) for name in names}
+    elif offline:
+        rows = providercatalog.cached_models(config)
+        if rows is not None:
+            source = "cache"
     elif providercatalog.endpoint(config):
         snapshot = providercatalog.discover(config, refresh=refresh)
         if snapshot is not None:

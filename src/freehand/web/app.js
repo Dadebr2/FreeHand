@@ -3676,14 +3676,28 @@ function watchServer(id, stream) {
   setTimeout(check, 1000);
 }
 
+async function acceptProfile(profile) {
+  if (!profile) return true;
+  const pt = document.documentElement.lang.startsWith("pt");
+  const target = [profile.target.connection, profile.target.model, profile.target.effort].filter(Boolean).join(" · ");
+  if (profile.used_fallback) {
+    return await confirmDialog(pt ? "Usar o modelo alternativo?" : "Use the fallback model?", target,
+      pt ? "Continuar" : "Continue");
+  }
+  toast((pt ? "Perfil do projeto · " : "Project profile · ") + target);
+  return true;
+}
+
 async function createSession() {
   const extra = window.freehandNewSession?.() || {};      // a worktree of its own, chosen under the message
-  const made = (id) => {
+  const choice = view.next?.model || view.next?.reasoning_effort ? { explicit_model: true } : {};
+  const made = async ({ id, model_profile }) => {
+    if (!(await acceptProfile(model_profile))) return null;
     dispatchEvent(new CustomEvent("freehand-session-created", { detail: { id, ...extra } }));
     return id;
   };
   try {
-    return made((await api("/api/sessions", { ...locationBody(), ...extra })).id);
+    return await made(await api("/api/sessions", { ...locationBody(), ...extra, ...choice }));
   } catch (err) {
     if (err.code !== "needs_trust") throw err;
     // the folder on a line of its own, where it can be read, and what trusting it does and does not mean
@@ -3698,7 +3712,7 @@ async function createSession() {
       { value: false, label: "No", detail: "Its AGENTS.md and project skills are left out" }]);
     if (trusted === null) return null;
     await api("/api/trust", { cwd: view.cwd, trusted });
-    return made((await api("/api/sessions", { ...locationBody(), ...extra })).id);
+    return await made(await api("/api/sessions", { ...locationBody(), ...extra, ...choice }));
   }
 }
 
@@ -4264,11 +4278,32 @@ async function runJobs(text = '/jobs') {
   }
 }
 
+async function openModelLab() {
+  if (!(await ensureSession())) return;
+  const id = view.session;
+  const prefix = "/api/sessions/" + encodeURIComponent(id);
+  const check = () => {
+    if (view.session !== id) throw new Error("This conversation changed. Reopen Model Lab.");
+  };
+  await window.FreehandModelLab.open((operation, payload) => {
+    check();
+    return api(prefix + "/model-lab", { operation, payload });
+  }, async (task) => {
+    check();
+    const created = await api(prefix + "/profile-session", { task: task || "" });
+    check();
+    if (!(await acceptProfile(created.model_profile))) return false;
+    check();
+    return openSession(created.id);
+  });
+}
+
 async function openTeams() {
   if (await ensureSession()) window.FreehandTeams.open(view.session, api);
 }
 
 const COMMANDS = [
+  ["/lab", "test models and manage project profiles", guard(openModelLab)],
   ["/teams", "monitor workers and manage teams", guard(openTeams)],
   ["/jobs", "manage this session's background commands", guard(runJobs)],
   ["/new", "start a new session in this folder", () => clearSession()],
@@ -6197,6 +6232,7 @@ $("more").addEventListener("click", () => {
   popMenu($("more"), sessionMenu(view.session, st.title, st, $("more"), [
     ...(used || st.cost ? [[used, st.cost].filter(Boolean).join(" · ")] : []),
     [document.documentElement.lang.startsWith("pt") ? "Equipes" : "Teams", guard(openTeams)],
+    [document.documentElement.lang.startsWith("pt") ? "Laboratório de modelos" : "Model Lab", guard(openModelLab)],
     ["Undo those changes", () => undo()],
     ["Go back to an earlier message", () => pickRewind()],
     ["Look inside the model's context", () => showContext()],

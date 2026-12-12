@@ -67,7 +67,7 @@ StreamFailure, StreamInterrupted = _providers.StreamFailure, _providers.StreamIn
 iter_sse, read_stream = _providers.iter_sse, _providers.read_stream
 image_mime = _providers.image_mime
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 H = Path(os.environ.get("FREEHAND_SESSION", "/freehand"))
 RUNTIME_DIR = Path(__file__).resolve().parent
 RETRY_DELAY_S = 0.2
@@ -1449,6 +1449,9 @@ class Agent:
         self.context_est = None
         m["model_latency_s"] = round(m["model_latency_s"] + float(resp.get("_latency_s") or 0), 1)
         self.journal("model_call", request=self._req, model=resp.get("model"), request_model=priced,
+                     model_call_id=uuid.uuid4().hex, context_window=self.cfg.get("context_window"),
+                     context_tokens=None if u.get("_input_unreported") else u.get("input_tokens"),
+                     provider=self.cfg.get("provider"), connection_id=self.cfg.get("connection_id"),
                      **({"purpose": "compaction"} if self._compacting else {}),
                      status=resp.get("status"), input_tokens=inp, cached_tokens=cached,
                      cache_write_tokens=written,

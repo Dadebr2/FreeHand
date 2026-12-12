@@ -50,6 +50,9 @@ def run(ctl, name, args):
     if name == "privacy":
         from freehand import privacy
         return privacy.command(ctl.cwd, args)
+    if name == "model-lab":
+        from freehand import model_lab_commands
+        return model_lab_commands.command(ctl, args)
     if name == "insights":
         data = insights.summarize(ctl.dir, edit=args or None)
         reply = insights.format_summary(data)

@@ -71,7 +71,7 @@ FILES_MAX = 20000              # files looked through for an @ mention
 MAX_LISTED = 60                                   # projects in the sidebar, and sessions sent for each, at first
 PICTURE = re.compile(r"\d{4}\.(png|jpg|gif|webp)")    # an image kept with a session (export.store_image)
 # the page's own slash commands: a command file or skill of the same name does not take their place
-PAGE_COMMANDS = ("teams", "jobs", "new", "model", "effort", "diff", "undo", "rewind", "context", "rename", "export", "copy", "mcp",
+PAGE_COMMANDS = ("lab", "teams", "jobs", "new", "model", "effort", "diff", "undo", "rewind", "context", "rename", "export", "copy", "mcp",
                  "skills", "login", "settings", "help", "pin", "archive")
 SETTINGS = {"show_thinking": (None, "titles", "full", "off"), "web_theme": (None, "system", "light", "dark"),
             "notify": (None, "bell", "system", "off"), "progress_updates": (None, False, True),
@@ -741,7 +741,7 @@ class Hub:
             found.append((str(name), path.read_bytes()))
         return found
 
-    def create(self, cwd: Path | None, worktree: Any = None) -> Controller:
+    def create(self, cwd: Path | None, worktree: Any = None, *, profile_task=None, explicit=False) -> Controller:
         """A new session in *cwd*, started as the terminal interface starts one: whether the folder's AGENTS.md and
         skills are loaded follows whether it is trusted, and a folder nobody has decided about is asked about first
         (code "needs_trust")."""
@@ -750,21 +750,26 @@ class Hub:
         if cwd is not None and session.trust(cwd) is None:
             raise ApiError(409, "Do you trust the files in this folder?", "needs_trust",
                            project=session.project_key(cwd))
+        from freehand import model_lab
+        choice = model_lab.selection(cwd, profile_task, explicit=explicit)
+        overrides = model_lab.session_overrides(choice) if choice else None
         if worktree and cwd is not None:              # a branch and folder of its own, then the session in it
             if not isinstance(worktree, dict):
                 raise ApiError(400, "Invalid worktree.")
             from freehand import gitflow
             base = str(worktree.get("base") or "")
             target = gitflow.new_worktree(cwd, worktree.get("branch"), base)
-            d = session.create(target, interactive=True, worktree={"project": cwd, "branch": worktree["branch"],
-                                                                   "base": base}, web=True)
+            work = {"project": cwd, "branch": worktree["branch"], "base": base}
+            d = session.create(target, interactive=True, worktree=work, web=True, overrides=overrides)
         else:
-            d = session.create(cwd, interactive=True, web=True)
+            d = session.create(cwd, interactive=True, web=True, overrides=overrides)
         if str(cwd) in ((session.load_settings().get("web_projects") or {}).get("hidden") or []):
             self.list_project(cwd, True)              # worked in again: it is a project of the sidebar again
         with self.lock:
-            self.controllers[d.name] = Controller(d, Path(session.info(d)["cwd"]))
-            return self.controllers[d.name]
+            created = Controller(d, Path(session.info(d)["cwd"]))
+            created.model_profile = model_lab.public_choice(choice) if choice else None
+            self.controllers[d.name] = created
+            return created
 
 
 def unexpected(exc: Exception) -> dict[str, Any]:
@@ -1159,7 +1164,12 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["api", "skills-center"]:
             return self.skills_center(hub, data)
         if parts == ["api", "sessions"]:
-            return {"id": hub.create(hub.location(data), data.get("worktree")).dir.name}
+            created = hub.create(hub.location(data), data.get("worktree"), profile_task=data.get("profile_task"),
+                                 explicit=data.get("explicit_model") is True)
+            reply = {"id": created.dir.name}
+            if created.model_profile:
+                reply["model_profile"] = created.model_profile
+            return reply
         if parts == ["api", "projects"]:
             return {"path": hub.list_project(data.get("path"), not data.get("remove"))}
         if parts == ["api", "settings"]:
@@ -1218,6 +1228,16 @@ class Handler(BaseHTTPRequestHandler):
                 url = hub.html_previews.url(path) if action == "browser" and path.suffix.lower() in HTML_FILES else ""
                 linked_file_action(path, action, browser_url=url, editor=str(data.get("editor", "code")))
                 return {"ok": True}
+            if action == "profile-session":
+                project = session.project_path(session.info(c.dir))
+                if not project:
+                    raise ApiError(400, "Open a project before starting a conversation from a profile.")
+                new = hub.create(Path(project), profile_task=data.get("task", ""))
+                return {"id": new.dir.name, "model_profile": new.model_profile}
+            if action == "model-lab":
+                from freehand import model_lab
+                return model_lab.dispatch(model_lab.project(c), data.get("operation"), data.get("payload"),
+                                          journal=c.dir / "log" / "journal.jsonl")
             if action == "teams":
                 from freehand import teams
                 try:

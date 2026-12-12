@@ -185,6 +185,11 @@ class Conversation:
 
         def wait() -> None:
             self.ctl.worker.join()
+            if text.strip().split()[:2] == ["/model-lab", "use"] and not self.cancelled and not self.ctl.closed:
+                try:
+                    self.update(sessionUpdate="config_option_update", configOptions=self.options(self.models()))
+                except (KeyError, ValueError, OSError):
+                    pass  # The session may have closed while the local profile was being applied.
             while True:
                 self.cancel_done.wait()
                 with self.lock:
@@ -392,6 +397,9 @@ class Server:
             self.finish(rid, reply)
             if method in ("session/new", "session/load") and "result" in reply:
                 sid = result["sessionId"] if method == "session/new" else params["sessionId"]
+                selected = result.get("_meta", {}).get("freehand/modelProfile")
+                if selected and selected["used_fallback"]:
+                    self.sessions[sid].text("agent_message_chunk", "Using fallback model: " + selected["target"]["model"])
                 # A large skill catalog must not block the ACP message reader or cancellation.
                 threading.Thread(target=self.sessions[sid].advertise_commands,
                                  name="freehand-commands", daemon=True).start()
@@ -462,7 +470,19 @@ class Server:
                 old.close()
                 del self.sessions[sid]
         else:
-            directory = session.create(cwd, interactive=True, overrides=self.overrides)
+            from freehand import model_lab
+            from freehand.workbench import WorkbenchError
+            meta = params.get("_meta")
+            task = meta.get("freehand/profileTask") if isinstance(meta, dict) else None
+            overrides = dict(self.overrides)
+            explicit = any(overrides.get(k) is not None for k in (*session.CONNECTION_SETTINGS, "connection_id"))
+            try:
+                choice = model_lab.selection(cwd, task, explicit=explicit)
+            except WorkbenchError as exc:
+                raise RpcError(-32602, str(exc)) from None
+            if choice:
+                overrides.update(model_lab.session_overrides(choice))
+            directory = session.create(cwd, interactive=True, overrides=overrides)
         broker = acp_mcp.Broker(directory, specs)
         try:
             ctl = control.Controller(directory, cwd)
@@ -481,6 +501,8 @@ class Server:
             setup = {"configOptions": conv.options(listed), "models": conv.legacy_models(listed)}
             if load:
                 conv.replay()
+            elif choice:
+                setup["_meta"] = {"freehand/modelProfile": model_lab.public_choice(choice)}
             self.sessions[directory.name] = conv
         except Exception:
             if "ctl" in locals():

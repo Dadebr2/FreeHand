@@ -1111,6 +1111,7 @@ class Chat:
         cached = int(details.get("cached_tokens") or u.get("prompt_cache_hit_tokens") or 0)
         written = int(details.get("cache_write_tokens") or 0)
         out: dict[str, Any] = {
+            **({"_input_unreported": True} if u.get("prompt_tokens") is None else {}),
             "input_tokens": int(u.get("prompt_tokens") or 0),
             "input_tokens_details": {"cached_tokens": cached, "cache_write_tokens": written},
             "output_tokens": int(u.get("completion_tokens") or 0),
@@ -1613,7 +1614,8 @@ class Anthropic:
                 else None,
                 "refusal": (data.get("stop_details") or {"type": "refusal"}) if stop == "refusal" else None,
                 "input_transformations": data.get("input_transformations"),
-                "usage": {"input_tokens": int(u.get("input_tokens") or 0) + read + written,
+                "usage": {**({"_input_unreported": True} if u.get("input_tokens") is None else {}),
+                          "input_tokens": int(u.get("input_tokens") or 0) + read + written,
                           "input_tokens_details": {"cached_tokens": read, "cache_write_tokens": written},
                           "output_tokens": int(u.get("output_tokens") or 0),
                           "output_tokens_details": {"reasoning_tokens": 0}}}
