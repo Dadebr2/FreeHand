@@ -64,6 +64,8 @@ internal static class FreehandAcp
         };
         if (String.IsNullOrEmpty(Environment.GetEnvironmentVariable("FREEHAND_ACP_JOBS")))
             command.EnvironmentVariables["FREEHAND_ACP_JOBS"] = "1";
+        if (String.IsNullOrEmpty(Environment.GetEnvironmentVariable("FREEHAND_ACP_SCHEDULES")))
+            command.EnvironmentVariables["FREEHAND_ACP_SCHEDULES"] = "1";
         string home = Environment.GetEnvironmentVariable("USERPROFILE");
         if (!String.IsNullOrEmpty(home) && String.IsNullOrEmpty(Environment.GetEnvironmentVariable("FREEHAND_HOME")))
         {

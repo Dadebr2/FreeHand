@@ -22,6 +22,14 @@ def foreground_swarm(args):
 
 
 def run(ctl, name, args):
+    if name == "automate":
+        from freehand.runtime import auth
+        from freehand.schedules_model import for_profile
+        try:
+            reply = for_profile(auth.home()).command("/automate " + args, ctl.cwd, session_id=ctl.dir.name)
+        except OSError:
+            raise ValueError("Could not access local schedule data.") from None
+        return "\n".join("    " + row for row in reply.splitlines())
     if name in {"plan", "goal", "handoff", "review"}:
         from freehand import objectives
         return objectives.run(ctl, name, args)

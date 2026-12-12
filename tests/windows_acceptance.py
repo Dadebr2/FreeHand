@@ -65,6 +65,12 @@ def check_acp(launcher, env, project, version):
             assert "Check the build" in local("/plan add Check the build")
             assert "Check the build" in local("/plan status")
             assert "No goal" in local("/goal status")
+            assert "No schedules." in local("/automate status")
+            preview = local("/automate preview daily 08:30 --tz America/Sao_Paulo -- A fictional sample")
+            assert "/automate confirm" in preview
+            assert "No schedules." in local("/automate status")
+            state = json.loads((Path(env["FREEHAND_HOME"]) / "schedules.json").read_text(encoding="utf-8"))
+            assert not state["jobs"] and len(state["previews"]) == 1
         finally:
             child.stdin.close()
             try:

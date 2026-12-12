@@ -17,6 +17,7 @@ from freehand.runtime import auth
 
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
 LOCAL = {
+    "automate": "Preview and manage local scheduled prompts while Desktop runs · /automate help",
     "plan": "Set and track the steps for this conversation · /plan help",
     "goal": "Define criteria, work on a goal and verify evidence · /goal help",
     "handoff": "Pass an explicit summary to another local conversation in this project",

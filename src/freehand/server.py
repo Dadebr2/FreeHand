@@ -37,6 +37,7 @@ from typing import Any
 
 from freehand import __version__, connections, export, jobs, localcommands, mcp, modelicons
 from freehand import session, ui, usercommands, workbench
+from freehand.schedule_service import ScheduleService
 from freehand.control import IMAGES_MAX, ControlError, Controller, history
 from freehand.html_preview import HTML_FILES, HTMLPreviews
 from freehand.runtime import auth, osutil, providers
@@ -242,6 +243,7 @@ class Hub:
         self.cwd = cwd.resolve()
         self.token = secrets.token_urlsafe(24)
         from freehand.skills_center import SkillsCenter
+        self.schedules = ScheduleService(auth.home())
         self.skills_center = SkillsCenter(auth.home(), reserved=set(PAGE_COMMANDS) | set(usercommands.LOCAL))
         self.tickets: dict[str, tuple[str, float]] = {}
         self.controllers: dict[str, Controller] = {}
@@ -283,7 +285,8 @@ class Hub:
 
     def busy(self) -> bool:
         with self.lock:
-            return any(c.busy or c.background_busy() for c in self.controllers.values())
+            return self.schedules.active.is_set() or any(
+                c.busy or c.background_busy() for c in self.controllers.values())
 
     def idle_for(self) -> float:
         """How long nothing has run and no page has been open (0 while either)."""
@@ -1378,7 +1381,10 @@ def make_server(cwd: Path, port: int = 0) -> tuple[ThreadingHTTPServer, Hub]:
     httpd.daemon_threads = True
     close = httpd.server_close
 
+    hub.schedules.start()
+
     def close_workbench() -> None:
+        hub.schedules.close()
         controllers = list(hub.controllers.values())
         for controller in controllers:
             controller.close_background(timeout=0)

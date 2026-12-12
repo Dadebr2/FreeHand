@@ -63,6 +63,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           uv run --no-sync pytest -q tests/test_objectives.py tests/test_objective_host.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv run --no-sync pytest -q tests/test_schedules.py tests/test_schedule_host.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node --test tests/web_follow_up_queue.js tests/desktop_warm.js tests/desktop_ptbr.test.cjs `
             tests/desktop_ptbr_integration.test.cjs tests/web_teams.js tests/web_model_lab.js tests/web_memory_center.js
       - run: npm ci

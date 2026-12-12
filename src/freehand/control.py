@@ -518,8 +518,8 @@ class Controller:
             raise ControlError("The message is empty.")
         text = text or "(see the image)"
         with self.lock:
-            if localcommands.parse(text) and (images or self.busy):
-                raise ControlError("Use this command without images, when the session is idle.")
+            if localcommands.parse(text) and (images or self.busy or mode == "queue"):
+                raise ControlError("Use this command without attachments or queuing, when the session is idle.")
             if self.busy:
                 if getattr(self, "_local_running", False):
                     raise ControlError("Wait for the local command to finish.")

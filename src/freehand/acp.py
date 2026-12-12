@@ -158,6 +158,9 @@ class Conversation:
         if localcommands.parse(text) and (len(blocks) != 1 or blocks[0].get("type") != "text"
                                            or text.strip() != blocks[0]["text"].strip()):
             raise RpcError(-32602, "Type the local command directly, without attachments.")
+        command = localcommands.parse(text)
+        if command and command[0] == "automate" and os.environ.get("FREEHAND_ACP_SCHEDULES") != "1":
+            raise RpcError(-32602, "Schedule management is disabled for this ACP client.")
         args = jobs.parse(text)
         if args is not None:
             with self.lock:
