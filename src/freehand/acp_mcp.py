@@ -28,6 +28,10 @@ MAX_BYTES = 16 * 1024 * 1024
 MARKER = ".state/acp-mcp.json"
 
 
+def supported() -> bool:
+    return os.name != "nt" and hasattr(socket, "AF_UNIX")
+
+
 def validate(raw: Any, cwd: Path) -> dict[str, dict[str, Any]]:
     if not isinstance(raw, list) or len(raw) > 64:
         raise ValueError("mcpServers must be a list of at most 64 servers.")
@@ -237,7 +241,7 @@ class Broker:
         self.sock: socket.socket | None = None
         try:
             old = binding(directory, reconnect=True) or {}
-            if not hasattr(socket, "AF_UNIX"):
+            if not supported():
                 if specs:
                     raise ValueError("Client-supplied MCP servers require Unix sockets on this platform.")
                 removed = sorted(set(old.get("names", []) + old.get("removed", [])))

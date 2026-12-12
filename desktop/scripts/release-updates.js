@@ -30,6 +30,35 @@ function assets(version) {
   return { mac, linux, win };
 }
 
+async function verifiedSize(root, file) {
+  const source = path.join(root, file.url);
+  const stat = fs.lstatSync(source);
+  if (!stat.isFile()) throw new Error("Asset must be a regular file");
+  if ((file.size !== undefined && file.size !== stat.size)
+    || file.sha512 !== await hashFile(source, "sha512", "base64")) throw new Error(
+    "Invalid asset: " + file.url);
+  return stat.size;
+}
+
+async function verifyWindows(root, version) {
+  const [installer] = assets(version).win;
+  const names = [installer, installer + ".blockmap", "latest.yml"];
+  const info = yaml.load(fs.readFileSync(path.join(root, "latest.yml"), "utf8"));
+  if (info.version !== version || info.files?.length !== 1 || info.files[0].url !== installer
+    || info.path !== installer || info.sha512 !== info.files[0].sha512 || info.packages) {
+    throw new Error("Invalid Windows feed metadata");
+  }
+  await verifiedSize(root, info.files[0]);
+  const sums = [];
+  for (const name of names) {
+    const file = path.join(root, name);
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile() || !stat.size) throw new Error("Missing release data: " + name);
+    sums.push(await hashFile(file, "sha256", "hex") + "  " + name);
+  }
+  return sums.join("\n") + "\n";
+}
+
 async function merge(input, output, { version, channel, macSigned }) {
   settings(version, channel, macSigned);
   if (fs.existsSync(output)) throw new Error("Output directory must not already exist");
@@ -50,10 +79,7 @@ async function merge(input, output, { version, channel, macSigned }) {
     for (const file of info.files) {
       if (!expected.includes(file.url) || entries.has(file.url)) throw new Error("Unexpected or duplicate asset");
       const source = path.join(root, file.url);
-      if (!fs.lstatSync(source).isFile()) throw new Error("Asset must be a regular file");
-      const size = fs.statSync(source).size;
-      if ((file.size !== undefined && file.size !== size)
-        || file.sha512 !== await hashFile(source, "sha512", "base64")) throw new Error(`Invalid asset: ${file.url}`);
+      const size = await verifiedSize(root, file);
       entries.set(file.url, { ...file, size });
       copies.set(file.url, source);
       if (manifest === "latest-mac.yml" || manifest === "latest.yml") {
@@ -128,6 +154,7 @@ function publish(directory, { version, channel, macSigned, commit }, run = execF
     notes.push("macOS previews are ad-hoc signed, not notarized. Install manually; no in-place Mac updates.");
   }
   notes.push("Users of 0.1.0/0.1.1 must install a release containing the new updater manually once.");
+  notes.push("Windows upgrades include the T3 ACP launcher. Existing T3 providers can opt in once and keep their settings.");
   gh(["release", "create", tag, ...files, "--repo", REPO, "--draft", "--target", commit,
     "--title", `Freehand ${version}`, "--notes",
     notes.join("\n\n"),
@@ -138,10 +165,13 @@ if (require.main === module) {
   const [command, input, output, channel, signed, commit] = process.argv.slice(2);
   const options = { version: require("../package.json").version, channel, macSigned: signed === "true", commit };
   Promise.resolve().then(() => {
+    if (command === "verify-windows") return verifyWindows(input, options.version).then((sums) => {
+      fs.writeFileSync(path.join(input, "SHA256SUMS.txt"), sums);
+    });
     if (!["true", "false"].includes(signed)) throw new Error("Specify whether macOS builds are signed");
     if (command === "merge") return merge(input, output, options);
     if (command === "publish") return publish(output, options);
     throw new Error("Expected merge or publish");
   }).catch((error) => { console.error(error.message); process.exitCode = 1; });
 }
-module.exports = { merge, publish, settings };
+module.exports = { merge, publish, settings, verifyWindows };

@@ -9,7 +9,7 @@ const desktopRequire = createRequire(path.join(__dirname, "../desktop/package.js
 const yaml = desktopRequire("js-yaml");
 const { MacUpdater } = desktopRequire("electron-updater/out/MacUpdater");
 const { parseUpdateInfo, resolveFiles, findFile } = desktopRequire("electron-updater/out/providers/Provider");
-const { merge, publish, settings } = require("../desktop/scripts/release-updates");
+const { merge, publish, settings, verifyWindows } = require("../desktop/scripts/release-updates");
 const version = "0.2.0";
 const options = { version, channel: "preview", macSigned: false, commit: "a".repeat(40) };
 function fixture(t) {
@@ -67,6 +67,17 @@ test("merged manifests select the correct Mac zip and Linux package in the real 
     const [hash, name] = line.split("  ");
     assert.equal(hash, crypto.createHash("sha256").update(fs.readFileSync(path.join(f.output, name))).digest("hex"));
   }
+});
+
+test("the Windows installer artifact has a complete feed and rejects corrupted installer bytes", async (t) => {
+  const f = fixture(t);
+  await merge(f.input, f.output, options);
+  const sums = await verifyWindows(f.output, version);
+  assert.deepEqual(sums.trim().split("\n").map((line) => line.slice(66)), [
+    "Freehand-Setup-0.2.0.exe", "Freehand-Setup-0.2.0.exe.blockmap", "latest.yml",
+  ]);
+  fs.appendFileSync(path.join(f.output, "Freehand-Setup-0.2.0.exe"), "tampered");
+  await assert.rejects(verifyWindows(f.output, version), /Invalid asset/);
 });
 
 for (const corruption of ["version", "sha512", "size", "missing-arch", "missing-deb", "missing-rpm", "missing-blockmap",

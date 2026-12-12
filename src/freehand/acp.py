@@ -17,7 +17,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from freehand import __version__, acp_mcp, control, mcp, session
+from freehand import __version__, acp_mcp, connections, control, localcommands, mcp, session, ui, usercommands
 from freehand.runtime.agent import image_part
 
 MAX_BYTES = 16 * 1024 * 1024
@@ -35,10 +35,11 @@ def string(obj: dict[str, Any], key: str) -> str:
     return value
 
 
-def content(blocks: Any) -> tuple[str, list[tuple[str, bytes]]]:
+def content(blocks: Any, expand: Callable[[str], str | None] | None = None) -> tuple[str, list[tuple[str, bytes]]]:
     if not isinstance(blocks, list) or not blocks:
         raise RpcError(-32602, "prompt must be a nonempty list of content blocks.")
     texts, images = [], []
+    command_index = None
     for block in blocks:
         if not isinstance(block, dict):
             raise RpcError(-32602, "Content blocks must be objects.")
@@ -47,6 +48,8 @@ def content(blocks: Any) -> tuple[str, list[tuple[str, bytes]]]:
             text = block.get("text")
             if not isinstance(text, str):
                 raise RpcError(-32602, "Text content must be a string.")
+            if command_index is None and text.strip():
+                command_index = len(texts)
             texts.append(text)
         elif kind == "resource_link":
             texts.append(f"{string(block, 'name')}: {string(block, 'uri')}")
@@ -77,9 +80,15 @@ def content(blocks: Any) -> tuple[str, list[tuple[str, bytes]]]:
                 raise RpcError(-32602, "Image content requires a supported image MIME type.")
         else:
             raise RpcError(-32602, "Unsupported prompt content type.")
-    text = "\n\n".join(texts)
-    if len(images) > control.IMAGES_MAX or not (text.strip() or images):
+    if len(images) > control.IMAGES_MAX or not (any(text.strip() for text in texts) or images):
         raise RpcError(-32602, "The prompt is empty or contains too many images (maximum 8).")
+    if expand is not None and command_index is not None:
+        text = texts[command_index]
+        if text.lstrip().startswith("/"):
+            texts[command_index] = expand(text) or text
+    text = "\n\n".join(texts)
+    if len(text.encode("utf-8")) > MAX_BYTES:
+        raise RpcError(-32602, "Expanded prompt exceeds 16 MiB.")
     return text, images
 
 
@@ -145,17 +154,18 @@ class Conversation:
                     self.text("agent_message_chunk", event.get("summary", ""))
 
     def prompt(self, rid: Any, blocks: Any, finish: Callable[[Any, dict], None]) -> None:
-        text, images = content(blocks)
+        text, images = content(blocks, self.expand_command)
         with self.lock:
             if self.active:
                 raise RpcError(-32000, "A prompt is already running in this session.")
-            if session.credentials_problem(self.ctl.agent.cfg):
+            if not localcommands.parse(text) and session.credentials_problem(self.ctl.agent.cfg):
                 raise RpcError(-32000, "Authentication required. Run `freehand login` in a terminal first.")
             self.active, self.cancelled, self.status, self.not_sent = True, False, "error", False
         try:
             self.ctl.send(text, images)
         except Exception:
-            self.active = False
+            with self.lock:
+                self.active = False
             raise
 
         def wait() -> None:
@@ -199,6 +209,89 @@ class Conversation:
             self.broker.cancel()
         finally:
             self.cancel_done.set()
+
+    def project_commands(self) -> bool:
+        return self.ctl.agent.cfg.get("project_instructions", True) is not False
+
+    def advertise_commands(self) -> None:
+        try:
+            commands = usercommands.available(self.ctl.cwd, project=self.project_commands())
+            available = [{"name": cmd["name"], "description": cmd["description"],
+                          "input": {"hint": "Optional arguments"}} for cmd in commands]
+        except OSError:
+            available = []
+        self.update(sessionUpdate="available_commands_update", availableCommands=available)
+
+    def expand_command(self, text: str) -> str | None:
+        return usercommands.expand(self.ctl.cwd, text, project=self.project_commands())
+
+    def models(self) -> dict[str, dict[str, Any]]:
+        cfg = self.ctl.agent.cfg
+        try:
+            listed = self.ctl.model_catalog()["models"]
+        except (LookupError, OSError, ValueError):
+            listed = []
+        models = {entry["id"]: entry for entry in listed}
+        current = cfg["model"]
+        current_entry = models.pop(current, None)
+        if current_entry is None:
+            current_entry = {"name": current, "efforts": session.model_efforts(cfg, current)}
+        return {current: current_entry, **models}
+
+    def options(self, models: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+        cfg = self.ctl.agent.cfg
+        model = cfg["model"]
+        options = [{"id": "model", "name": "Model", "category": "model", "type": "select",
+                    "currentValue": model, "options": [{"value": m, "name": entry["name"]}
+                                                       for m, entry in models.items()]}]
+        profiles = self.profiles()
+        current = cfg.get("connection_id") or "current"
+        if len(profiles) > 1 and current in profiles:
+            options.append({"id": "connection", "name": "Connection", "type": "select",
+                            "currentValue": current, "options": [{"value": key, "name": item["name"]}
+                                                                 for key, item in profiles.items()]})
+        offered = models[model]["efforts"]
+        if offered:
+            options.append({"id": "reasoning_effort", "name": "Reasoning effort", "category": "thought_level",
+                            "type": "select", "currentValue": session.fit_effort(cfg.get("reasoning_effort"), offered),
+                            "options": [{"value": e, "name": ui.effort_label(e, offered)} for e in offered]})
+        return options
+
+    def legacy_models(self, models: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        cfg = self.ctl.agent.cfg
+        available = []
+        for model, entry in models.items():
+            efforts = entry["efforts"]
+            meta: dict[str, Any] = {"supportsReasoningEffort": bool(efforts)}
+            if efforts:
+                meta["reasoningEffort"] = session.fit_effort(cfg.get("reasoning_effort"), efforts)
+                meta["reasoningEfforts"] = [{"value": e, "label": ui.effort_label(e, efforts)} for e in efforts]
+            available.append({"modelId": model, "name": entry["name"], "_meta": meta})
+        return {"currentModelId": cfg["model"], "availableModels": available}
+
+    @staticmethod
+    def profiles() -> dict:
+        return connections.materialize(session.read_settings())["connections"]
+
+    def choose(self, key: str, value: str) -> list[dict[str, Any]]:
+        if self.active or self.ctl.locked_elsewhere():
+            raise RpcError(-32000, "Finish the current prompt before changing model or effort.")
+        if key == "connection":
+            if value not in self.profiles():
+                raise RpcError(-32602, "Unknown saved connection.")
+            self.ctl.switch_connection(value)
+            return self.options(self.models())
+        models = self.models()
+        cfg = self.ctl.agent.cfg
+        choices = models if key == "model" else models[cfg["model"]]["efforts"]
+        if value not in choices:
+            raise RpcError(-32602, "That model or reasoning effort is not available in this session.")
+        if value != cfg.get(key):
+            if key == "model":
+                self.ctl.set_model(value)
+            else:
+                self.ctl.configure(key, value, save_default=False)
+        return self.options(models)
 
     def replay(self) -> None:
         for event in control.history(self.ctl.dir):
@@ -281,6 +374,9 @@ class Server:
             reply = {"error": {"code": -32603, "message": "Freehand could not complete the request."}}
         if not notification:
             self.finish(rid, reply)
+            if method in ("session/new", "session/load") and "result" in reply:
+                sid = result["sessionId"] if method == "session/new" else params["sessionId"]
+                self.sessions[sid].advertise_commands()
 
     def dispatch(self, method: str, params: dict[str, Any], rid: Any) -> dict[str, Any]:
         if method == "initialize":
@@ -294,12 +390,13 @@ class Server:
             return {"protocolVersion": 1, "agentInfo": {"name": "freehand", "version": __version__},
                     "agentCapabilities": {"loadSession": True,
                                           "promptCapabilities": {"image": True, "embeddedContext": True},
-                                          "mcpCapabilities": {"http": True, "sse": False}}, "authMethods": []}
+                                          "mcpCapabilities": {"http": acp_mcp.supported(), "sse": False}},
+                    "authMethods": []}
         if not self.initialized:
             raise RpcError(-32600, "Initialize the connection first.")
         if method in ("session/new", "session/load"):
             return self.open(params, load=method == "session/load")
-        if method not in ("session/prompt", "session/cancel"):
+        if method not in ("session/prompt", "session/cancel", "session/set_model", "session/set_config_option"):
             raise RpcError(-32601, "Method not found")
         sid = string(params, "sessionId")
         conv = self.sessions.get(sid)
@@ -307,6 +404,14 @@ class Server:
             raise RpcError(-32602, "Unknown sessionId; create or load the session first.")
         if method == "session/cancel":
             conv.cancel()
+        elif method == "session/set_config_option":
+            key = string(params, "configId")
+            if key not in ("model", "reasoning_effort", "connection") or params.get("type", "select") != "select":
+                raise RpcError(-32602, "Unknown or unsupported config option.")
+            return {"configOptions": conv.choose(key, string(params, "value"))}
+        elif method == "session/set_model":
+            options = conv.choose("model", string(params, "modelId"))
+            conv.update(sessionUpdate="config_option_update", configOptions=options)
         else:
             conv.prompt(rid, params.get("prompt"), self.finish)
         return {}
@@ -319,6 +424,9 @@ class Server:
             raise RpcError(-32602, "cwd must be an existing absolute directory.")
         cwd = cwd.resolve()
         specs = acp_mcp.validate(params.get("mcpServers"), cwd)
+        if specs and not acp_mcp.supported():
+            print("Freehand ACP: client-supplied MCP servers are unavailable on this platform.", file=sys.stderr)
+            specs = {}
         if load:
             sid = string(params, "sessionId")
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", sid):
@@ -352,6 +460,8 @@ class Server:
                                    + (mcp.note(names, session.own_command() + " mcp") if names else "No MCP servers.")
                                    + "\n</context>")
             conv = Conversation(ctl, broker, self.write)
+            listed = conv.models()
+            setup = {"configOptions": conv.options(listed), "models": conv.legacy_models(listed)}
             if load:
                 conv.replay()
             self.sessions[directory.name] = conv
@@ -361,7 +471,7 @@ class Server:
                 ctl.suggestions.cancel()
             broker.close()
             raise
-        return {} if load else {"sessionId": directory.name}
+        return setup if load else {"sessionId": directory.name, **setup}
 
     def close(self) -> None:
         for conv in self.sessions.values():
@@ -379,8 +489,14 @@ class Stdio:
         self.queue: queue.Queue[bytes] = queue.Queue(maxsize=128)
         self.stopped = threading.Event()
         self.done = threading.Event()
+        self.deadline = float("inf")
         self.thread = threading.Thread(target=self.write, name="freehand-acp-stdout", daemon=True)
         self.thread.start()
+
+    def disconnected(self) -> bool:
+        if time.monotonic() > self.deadline:
+            self.stopped.set()
+        return self.stopped.is_set()
 
     def send(self, msg: dict[str, Any]) -> None:
         if self.stopped.is_set():
@@ -388,15 +504,16 @@ class Stdio:
         data = (json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8")
         # A burst, such as the replay of a long session on session/load, outruns the writer even while the client
         # reads: wait for room. write() decides when the client has stopped reading, and sets stopped then.
-        while not self.stopped.is_set():
+        while not self.disconnected():
             with contextlib.suppress(queue.Full):
                 self.queue.put(data, timeout=.1)
                 return
 
     def write(self) -> None:
         fd = sys.stdout.fileno()
-        os.set_blocking(fd, False)
         try:
+            if os.name != "nt":
+                os.set_blocking(fd, False)
             while not self.stopped.is_set():
                 try:
                     data = memoryview(self.queue.get(timeout=.1))
@@ -404,23 +521,79 @@ class Stdio:
                     if self.done.is_set():
                         return
                     continue
-                deadline = time.monotonic() + self.STALL_S
-                while data and not self.stopped.is_set():
-                    if time.monotonic() > deadline:
-                        self.stopped.set()
-                        break
-                    if select.select([], [fd], [], .1)[1]:
+                self.deadline = time.monotonic() + self.STALL_S
+                while data and not self.disconnected():
+                    if os.name == "nt" or select.select([], [fd], [], .1)[1]:
                         try:
                             data = data[os.write(fd, data):]
                         except BlockingIOError:
                             continue
+                self.deadline = float("inf")
         except OSError:
             pass
         finally:
             self.stopped.set()                 # however the writer ends, no sender is left waiting for room
 
 
+def input_chunks(wire: Stdio):
+    fd = sys.stdin.fileno()
+    if os.name != "nt":
+        while not wire.disconnected():
+            if select.select([fd], [], [], .1)[0]:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    return
+                yield chunk
+        return
+
+    import ctypes
+    import msvcrt
+
+    # Windows select only handles sockets. Keep the blocking pipe reads off the protocol thread, and give
+    # provider and tool subprocesses NUL as stdin so they cannot consume an ACP frame.
+    pipe = os.dup(fd)
+    msvcrt.setmode(pipe, os.O_BINARY)
+    with open(os.devnull, "rb") as null:
+        os.dup2(null.fileno(), fd)
+    set_std_handle = ctypes.windll.kernel32.SetStdHandle
+    set_std_handle.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+    if not set_std_handle(-10, msvcrt.get_osfhandle(fd)):
+        os.close(pipe)
+        raise ctypes.WinError()
+    chunks: queue.Queue[bytes] = queue.Queue(maxsize=2)
+
+    def read() -> None:
+        try:
+            while not wire.stopped.is_set():
+                try:
+                    chunk = os.read(pipe, 65536)
+                except OSError:
+                    chunk = b""
+                while not wire.stopped.is_set():
+                    try:
+                        chunks.put(chunk, timeout=.1)
+                        break
+                    except queue.Full:
+                        continue
+                if not chunk:
+                    return
+        finally:
+            os.close(pipe)
+
+    threading.Thread(target=read, name="freehand-acp-stdin", daemon=True).start()
+    while not wire.disconnected():
+        with contextlib.suppress(queue.Empty):
+            chunk = chunks.get(timeout=.1)
+            if not chunk:
+                return
+            yield chunk
+
+
 def run(overrides: dict[str, Any] | None = None) -> int:
+    if os.name == "nt":
+        import msvcrt
+
+        msvcrt.setmode(sys.stdout.fileno(), os.O_BINARY)
     wire = Stdio()
     server = Server(wire.send, overrides)
     buffer = b""
@@ -431,13 +604,7 @@ def run(overrides: dict[str, Any] | None = None) -> int:
 
     signal.signal(signal.SIGTERM, stop)
     try:
-        fd = sys.stdin.fileno()
-        while not wire.stopped.is_set():
-            if not select.select([fd], [], [], .1)[0]:
-                continue
-            chunk = os.read(fd, 65536)
-            if not chunk:
-                break
+        for chunk in input_chunks(wire):
             buffer += chunk
             while b"\n" in buffer:
                 raw, buffer = buffer.split(b"\n", 1)
@@ -454,6 +621,7 @@ def run(overrides: dict[str, Any] | None = None) -> int:
         with contextlib.suppress(KeyboardInterrupt):
             server.close()
         wire.done.set()
-        wire.thread.join(6)
+        if not wire.stopped.is_set():
+            wire.thread.join(6)
         signal.signal(signal.SIGTERM, previous)
     return 0

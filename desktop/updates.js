@@ -1,18 +1,22 @@
 // Release discovery is separate from installation: preview releases need not have a prerelease SemVer suffix.
+const { createHash } = require("node:crypto");
+const { createReadStream } = require("node:fs");
 const semver = require("semver");
 const RELEASES = "https://github.com/Dadebr2/FreeHand/releases";
 const API = "https://api.github.com/repos/Dadebr2/FreeHand/releases";
 
-async function publishedReleases(channel, request = fetch) {
+async function publishedReleases(channel, request = fetch, scan = false) {
   if (!["preview", "stable"].includes(channel)) throw new Error("Invalid update channel");
-  const response = await request(channel === "stable" ? `${API}/latest` : `${API}?per_page=100`, {
+  const stableLatest = channel === "stable" && !scan;
+  const response = await request(stableLatest ? `${API}/latest` : `${API}?per_page=100`, {
     headers: { Accept: "application/vnd.github+json", "User-Agent": "Freehand-desktop" },
+    redirect: "error",
     signal: AbortSignal.timeout(20000),
   });
-  if (response.status === 404 && channel === "stable") return [];
+  if (response.status === 404 && stableLatest) return [];
   if (!response.ok) throw new Error("Release discovery failed");
   const data = await response.json();
-  if (channel === "stable") return [data];
+  if (stableLatest) return [data];
   if (!Array.isArray(data)) throw new Error("Invalid release response");
   return data;
 }
@@ -48,6 +52,19 @@ function installerURL(release, platform, arch, packageType) {
   return null;
 }
 
+function windowsDigest(release, arch) {
+  const url = installerURL(release, "win32", arch);
+  const asset = url && release.assets.find((item) => item.browser_download_url === url
+    && item.name === installerNames(release.tag_name.slice(1), "win32", arch)[0]);
+  return /^sha256:[0-9a-f]{64}$/.test(asset?.digest) ? asset.digest.slice(7) : null;
+}
+
+async function verifyInstaller(file, digest) {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  if (hash.digest("hex") !== digest) throw new Error("GitHub installer digest mismatch");
+}
+
 // With autoInstallOnAppQuit=false, downloading the ZIP does not yet ask Squirrel to validate/stage it.
 // Wait for the native confirmation before stopping the local service, without enabling install-on-quit.
 function prepareMacInstall(nativeUpdater, timeoutMs = 120000) {
@@ -68,8 +85,10 @@ function prepareMacInstall(nativeUpdater, timeoutMs = 120000) {
 
 function createUpdates({ currentVersion, channel, platform, arch, packageType, macSigned,
   getUpdater, showDialog, openExternal, callService, saveDrafts, prepareInstall, recoverService,
-  releases = publishedReleases }) {
+  t3Idle = async () => false,
+  releases = (selectedChannel) => publishedReleases(selectedChannel, fetch, platform === "win32") }) {
   let pending = null, ready = null, autoUpdater = null, failed = false, prepared = false;
+  let windowsInstaller;
 
   function updater() {
     if (!autoUpdater) {
@@ -81,16 +100,23 @@ function createUpdates({ currentVersion, channel, platform, arch, packageType, m
       autoUpdater.channel = "latest";
       // Setting channel enables downgrades in electron-updater, so override it afterwards.
       autoUpdater.allowDowngrade = false;
+      if (platform === "win32") {
+        autoUpdater.disableDifferentialDownload = true;
+        autoUpdater.disableWebInstaller = true;
+      }
       autoUpdater.on("error", () => { failed = true; ready = null; });
     }
     return autoUpdater;
   }
 
   async function manual(release, reason) {
-    const url = installerURL(release, platform, arch, packageType);
+    const windows = platform === "win32";
+    const url = windows ? null : installerURL(release, platform, arch, packageType);
+    const instructions = windows ? "Open the official release page and verify the checksum before installing manually."
+      : url ? "Download the installer for this computer, then install it manually."
+        : "No matching installer was found. Open the release page to review supported platforms.";
     const answer = await showDialog({ type: "info", message: `Freehand ${release.tag_name.slice(1)} is available`,
-      detail: `${reason}\n${url ? "Download the installer for this computer, then install it manually."
-        : "No matching installer was found. Open the release page to review supported platforms."}`,
+      detail: `${reason}\n${instructions}`,
       buttons: [url ? "Open installer download" : "Open release page", "Later"], cancelId: 1 });
     if (answer.response !== 0) return { message: "Update postponed." };
     await openExternal(url || `${RELEASES}/tag/${release.tag_name}`);
@@ -101,10 +127,16 @@ function createUpdates({ currentVersion, channel, platform, arch, packageType, m
     const release = ready;
     let stopped = false;
     const answer = await showDialog({ type: "info", message: `Freehand ${ready.tag_name.slice(1)} is ready`,
-      detail: "Installation waits until tasks and integrated terminals are finished.",
+      detail: "Finish running tasks and close integrated terminals before installing."
+        + (platform === "win32" ? " Close Freehand conversations in T3 as well." : ""),
       buttons: ["Restart and install", "Later"], cancelId: 1 });
     if (answer.response !== 0) return { message: "Update downloaded. Check for updates again when ready to install." };
     try {
+      if (platform === "win32") {
+        try { await verifyInstaller(windowsInstaller, windowsDigest(release, arch)); }
+        catch (error) { ready = null; throw error; }
+        if (!(await t3Idle())) return { message: "Close Freehand conversations in T3 before installing." };
+      }
       const health = await callService("/api/ping");
       if (health.busy !== false) {
         return { message: "Finish running tasks and close integrated terminals before installing." };
@@ -130,16 +162,24 @@ function createUpdates({ currentVersion, channel, platform, arch, packageType, m
     }
   }
 
-  async function check() {
-    if (ready) return install();
-    const release = latestRelease(await releases(channel), currentVersion, channel);
+  async function check(background) {
+    if (ready) return background ? { message: "Update downloaded. Check for updates again when ready to install." }
+      : install();
+    const published = await releases(channel);
+    const candidates = platform === "win32" && arch === "x64" ? published.filter((item) =>
+      typeof item.tag_name === "string" && installerURL(item, platform, arch)) : published;
+    const release = latestRelease(candidates, currentVersion, channel);
     if (!release) return { message: `You're up to date on the ${channel} channel.` };
+    let accepted = false;
+    const fallback = (reason) => background && !accepted ? { message: reason } : manual(release, reason);
     if ((platform === "darwin" && !macSigned) || (platform === "linux" && !["AppImage", "deb"].includes(packageType))
       || !installerNames(release.tag_name.slice(1), platform, arch, packageType).length) {
-      return manual(release, platform === "darwin"
+      return fallback(platform === "darwin"
         ? "This Mac build cannot install updates in place: a Developer ID signature is required."
         : "This package cannot install updates in place.");
     }
+    const digest = platform === "win32" ? windowsDigest(release, arch) : null;
+    if (platform === "win32" && !digest) return fallback("GitHub has not provided a verified installer checksum.");
     try {
       failed = false;
       const engine = updater();
@@ -159,25 +199,35 @@ function createUpdates({ currentVersion, channel, platform, arch, packageType, m
       if (!found.updateInfo.files?.some((file) => file.url === expected && typeof file.sha512 === "string")) {
         throw new Error("Missing update for this architecture and package");
       }
+      if (platform === "win32" && (found.updateInfo.files.length !== 1 || found.updateInfo.packages
+        || !/^[A-Za-z0-9+/]{86}==$/.test(found.updateInfo.files[0].sha512))) {
+        throw new Error("Invalid Windows installer manifest");
+      }
       if (found.isUpdateAvailable === false) {
-        return manual(release, "This update cannot be installed automatically on this system.");
+        return fallback("This update cannot be installed automatically on this system.");
       }
       const answer = await showDialog({ type: "info", message: `Freehand ${found.updateInfo.version} is available`,
         detail: "Download the update? You will be asked again before restarting to install.",
         buttons: ["Download", "Later"], cancelId: 1 });
       if (answer.response !== 0) return { message: "Update postponed." };
-      await engine.downloadUpdate();
+      accepted = true;
+      const downloaded = await engine.downloadUpdate();
+      if (platform === "win32") {
+        if (downloaded.length !== 1) throw new Error("Expected one Windows installer");
+        await verifyInstaller(downloaded[0], digest);
+        windowsInstaller = downloaded[0];
+      }
       if (failed) throw new Error("Update download failed");
       ready = release;
       prepared = false;
     } catch {
-      return manual(release, "Automatic update failed. Check your connection or use the official installer.");
+      return fallback("Automatic update failed. Check your connection or use the official installer.");
     }
     return install();
   }
 
-  return function checkUpdates() {
-    if (!pending) pending = check().catch(() => ({
+  return function checkUpdates(background = false) {
+    if (!pending) pending = check(background).catch(() => ({
       message: "Update check failed. Check your connection and try again; no update was installed.",
     })).finally(() => { pending = null; });
     return pending;

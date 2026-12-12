@@ -1,6 +1,10 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { EventEmitter } = require("node:events");
+const { createHash } = require("node:crypto");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const { createUpdates, publishedReleases, latestRelease, installerURL, prepareMacInstall }
   = require("../desktop/updates");
 const base = "https://github.com/Dadebr2/FreeHand/releases";
@@ -206,6 +210,64 @@ test("offline discovery is not reported as up to date; a later check can retry",
   offline = false;
   assert.match((await f.check()).message, /up to date/);
   assert.equal(f.count("updater"), 0);
+});
+
+function windowsFixture(t, problem) {
+  const content = "offline installer fixture";
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "freehand-win-update-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const name = "Freehand-Setup-0.2.0.exe", file = path.join(dir, name);
+  fs.writeFileSync(file, problem === "wrong-digest" ? "tampered" : content);
+  const target = release();
+  if (problem !== "missing-digest") {
+    target.assets.find((asset) => asset.name === name).digest = "sha256:" + createHash("sha256").update(content).digest("hex");
+  }
+  let idle = false;
+  const f = fixture({ platform: "win32", arch: "x64", t3Idle: async () => idle,
+    releases: async () => [release("0.3.0", { assets: [] }), target] });
+  f.engine.checkForUpdates = async () => ({ updateInfo: { version: "0.2.0", files: [
+    { url: name, sha512: createHash("sha512").update(content).digest("base64") },
+    ...(problem === "extra-file" ? [{ url: "https://example.invalid/evil.exe", sha512: "wrong" }] : []),
+  ] } });
+  f.engine.downloadUpdate = async () => { f.calls.push(["download"]); return [file]; };
+  return { ...f, file, becomeIdle: () => { idle = true; } };
+}
+
+test("Windows background discovery allows postponing and an update never installs over a T3 conversation", async (t) => {
+  const f = windowsFixture(t);
+  f.answers.push(0, 1, 0, 0);
+  assert.match((await f.check(true)).message, /Update downloaded/);
+  assert.equal(f.count("quit"), 0);
+  assert.match((await f.check()).message, /Close Freehand conversations/);
+  assert.equal(f.count("/api/shutdown"), 0);
+  assert.equal(f.engine.disableDifferentialDownload, true);
+  f.becomeIdle();
+  assert.match((await f.check()).message, /Restarting/);
+  assert.equal(f.count("download"), 1);
+  assert.equal(f.count("quit"), 1);
+});
+
+for (const [problem, downloads] of [["missing-digest", 0], ["extra-file", 0], ["wrong-digest", 1]]) {
+  test("Windows refuses automatic installation for " + problem, async (t) => {
+    const f = windowsFixture(t, problem);
+    f.becomeIdle();
+    f.answers.push(0, 1);
+    await f.check();
+    assert.equal(f.count("download"), downloads);
+    assert.equal(f.count("/api/shutdown"), 0);
+    assert.equal(f.count("quit"), 0);
+  });
+}
+
+test("Windows checks the cached installer again before shutdown", async (t) => {
+  const f = windowsFixture(t);
+  f.becomeIdle();
+  f.answers.push(0, 1, 0, 1);
+  await f.check();
+  fs.writeFileSync(f.file, "changed after download");
+  await f.check();
+  assert.equal(f.count("/api/shutdown"), 0);
+  assert.equal(f.count("quit"), 0);
 });
 
 

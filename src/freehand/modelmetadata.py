@@ -9,7 +9,7 @@ import urllib.parse
 
 LIMITS = ("context_window", "max_output_tokens")
 # Freehand's reasoning effort levels, in order; "none" turns thinking off where a model allows that.
-LEVELS = ("none", "low", "medium", "high", "xhigh", "max")
+LEVELS = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 DEFAULT_EFFORTS = ("low", "medium", "high", "xhigh", "max")      # what a model without published levels is offered
 # A service decides which levels a model takes, so they are kept per service: by the host of its API address, or by
 # the catalog's provider name where the catalog gives no address. Several names may serve one host, tried in order.
@@ -39,6 +39,38 @@ def capabilities(info: dict[str, Any]) -> dict[str, Any]:
     modalities = info.get("modalities") if isinstance(info.get("modalities"), dict) else {}
     return clean({"context_window": limits.get("context"), "max_output_tokens": limits.get("output"),
                   "input_modalities": modalities.get("input"), "reasoning": info.get("reasoning")})
+
+
+def advertised(row: dict[str, Any]) -> dict[str, Any]:
+    """Normalize model discovery metadata without copying untrusted response fields."""
+    top = row.get("top_provider") if isinstance(row.get("top_provider"), dict) else {}
+    info = capabilities(row)
+    for key, candidates in {
+        "context_window": (row.get("context_window"), row.get("context_length"), row.get("max_model_len"),
+                           row.get("max_input_tokens"), row.get("input_token_limit"), top.get("context_length")),
+        "max_output_tokens": (row.get("max_output_tokens"), row.get("max_completion_tokens"),
+                              row.get("output_token_limit"), top.get("max_completion_tokens")),
+    }.items():
+        value = next((v for v in candidates if type(v) is int and 0 < v <= 100_000_000), None)
+        if value is not None:
+            info[key] = value
+    if row.get("supports_reasoning_effort") is False:
+        return {**info, "efforts": []}
+    caps = row.get("capabilities")
+    if isinstance(caps, dict) and isinstance(caps.get("reasoning_effort"), list):
+        row = {"efforts": caps["reasoning_effort"], **row}
+    for key in ("supported_reasoning_efforts", "supportedReasoningEfforts", "reasoning_efforts", "reasoningEfforts",
+                "efforts"):
+        if isinstance(row.get(key), list):
+            values = [(entry.get("effort") or entry.get("value")) if isinstance(entry, dict) else entry
+                      for entry in row[key]]
+            info["efforts"] = [level for level in LEVELS if level in values]
+            break
+    else:
+        levels = effort_levels(row.get("reasoning_options"))
+        if levels is not None or info.get("reasoning") is False:
+            info["efforts"] = levels.split() if levels else []
+    return info
 
 
 def build(catalog: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -91,7 +123,8 @@ def effort_levels(options: Any) -> str | None:
     for option in options:
         if isinstance(option, dict) and option.get("type") == "effort" and isinstance(option.get("values"), list):
             known = True
-            levels.update(v for v in option["values"] if v in LEVELS)
+            # The offline catalog uses generic provider controls. Extra levels require a live advertisement.
+            levels.update(v for v in option["values"] if v == "none" or v in DEFAULT_EFFORTS)
         elif isinstance(option, dict) and option.get("type") == "toggle":
             known = toggle = True
     if not known:                                    # a token budget only: Freehand has no setting for it

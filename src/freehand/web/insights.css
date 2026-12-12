@@ -1,0 +1,75 @@
+#insights-context { margin: 6px 0 0; }
+#insights-context [hidden], #insights-context[hidden] { display: none; }
+.ins-btn, .ins-select {
+  border: 1px solid var(--hair, color-mix(in srgb, currentColor 16%, transparent));
+  background: transparent; color: inherit; border-radius: 9px; padding: 6px 10px;
+  font: inherit; cursor: pointer;
+}
+.ins-btn:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+.ins-btn:focus-visible, .ins-select:focus-visible { outline: 2px solid var(--accent, #4b8ff7); outline-offset: 2px; }
+.ins-meter {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 29px;
+  padding: 4px 9px; border-color: transparent; text-align: left;
+  color: var(--muted, currentColor); font-size: 11px; font-variant-numeric: tabular-nums;
+}
+.ins-meter-value { margin-inline-start: auto; }
+.ins-rail { flex: 1; min-width: 24px; max-width: 200px; height: 5px; accent-color: var(--accent, #4b8ff7); }
+.ins-near-limit .ins-rail { accent-color: var(--amber, #d58024); }
+.ins-dialog {
+  width: min(760px, calc(100vw - 32px)); max-height: min(80vh, 840px); margin: auto; padding: 0;
+  border: 1px solid var(--hair, color-mix(in srgb, currentColor 16%, transparent)); border-radius: 18px;
+  background: var(--raised, Canvas); color: var(--ink, CanvasText);
+  box-shadow: 0 22px 80px #0004; font-size: 13px;
+}
+.ins-dialog[open] { display: flex; flex-direction: column; }
+.ins-dialog::backdrop { background: #10121b91; }
+.ins-header, .ins-toolbar { display: flex; gap: 8px; padding-inline: 22px; }
+.ins-header { align-items: flex-start; justify-content: space-between; padding-top: 20px; }
+.ins-eyebrow { color: var(--muted, currentColor); letter-spacing: .14em; font-size: 10px; font-weight: 650; }
+.ins-header h2, .ins-header p, .ins-section h3, .ins-change h3 { margin: 0; }
+.ins-header h2 { margin: 5px 0; font-size: clamp(21px, 3.5vw, 30px); line-height: 1.17; }
+.ins-subtitle, .ins-note { color: var(--muted, currentColor); }
+.ins-close { font-size: 20px; line-height: 1; }
+.ins-toolbar {
+  flex-wrap: wrap; padding-top: 12px; padding-bottom: 12px;
+  border-bottom: 1px solid var(--hair, color-mix(in srgb, currentColor 16%, transparent));
+}
+.ins-select { background: var(--raised, Canvas); }
+.ins-body { overflow: auto; min-height: 80px; padding: 18px 22px 22px; }
+.ins-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(148px, 100%), 1fr)); gap: 8px; }
+.ins-figures, .ins-card dd { margin: 0; }
+.ins-card, .ins-preview {
+  border: 1px solid var(--hair, color-mix(in srgb, currentColor 16%, transparent)); border-radius: 10px;
+  background: color-mix(in srgb, currentColor 3%, transparent); padding: 11px;
+}
+.ins-card dt, .ins-card small, .ins-table small { color: var(--muted, currentColor); font-size: 11px; }
+.ins-card dd { padding-top: 4px; font-size: 16px; font-weight: 620; overflow-wrap: anywhere; }
+.ins-card small, .ins-table small { display: block; padding-top: 4px; font-weight: 400; }
+.ins-figures + .ins-section { margin-top: 20px; }
+.ins-section h3, .ins-change h3 { margin-bottom: 8px; font-size: 13px; }
+.ins-edits { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.ins-edit {
+  display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; text-align: left;
+  width: 100%; gap: 3px 10px; padding: 8px 10px;
+}
+.ins-delta { color: var(--muted, currentColor); font-size: 11px; }
+.ins-note, .ins-notice { margin: 8px 0; }
+.ins-changes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ins-change { padding: 8px; border-radius: 10px; }
+.ins-added { background: color-mix(in srgb, #35a466 13%, transparent); }
+.ins-removed { background: color-mix(in srgb, #d85e59 13%, transparent); }
+.ins-preview { margin-top: 6px; }
+.ins-preview pre { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.ins-table-scroll { overflow-x: auto; }
+.ins-table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.ins-table :is(th, td) {
+  text-align: right; white-space: nowrap; padding: 6px;
+  border-bottom: 1px solid var(--hair, color-mix(in srgb, currentColor 16%, transparent));
+}
+.ins-table :is(th, td):first-child { text-align: left; }
+.ins-link { border: 0; padding: 3px 0; text-decoration: underline; }
+.ins-table :is(.ins-link, small) { max-width: 230px; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 480px) {
+  .ins-changes { grid-template-columns: 1fr; }
+  .ins-header, .ins-toolbar, .ins-body { padding-inline: 12px; }
+}

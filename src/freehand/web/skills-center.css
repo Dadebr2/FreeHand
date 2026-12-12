@@ -1,0 +1,30 @@
+.skills-center {
+  display: grid;
+  gap: .65rem;
+  margin-block: 0 1.25rem;
+  min-width: 0;
+}
+
+.skills-center :is(h3, p, ul) { margin: 0; }
+.skills-center [hidden] { display: none; }
+.skills-center > button { justify-self: start; }
+.skills-center-controls, .skills-center-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem;
+}
+
+.skills-center-controls input { min-width: 0; max-width: 100%; }
+.skills-center-controls input[type="search"] { flex: 1 1 13rem; }
+.skills-center-status { color: var(--muted); font-size: .9em; }
+.skills-center [role="alert"]:empty { display: none; }
+.skills-center [role="alert"] { color: var(--red, currentColor); }
+.skills-center-list { list-style: none; padding: 0; }
+.skills-center-row {
+  display: grid;
+  gap: .35rem;
+  padding-block: .6rem;
+  border-block-start: 1px solid var(--hair);
+  overflow-wrap: anywhere;
+}

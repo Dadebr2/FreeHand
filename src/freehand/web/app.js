@@ -423,7 +423,7 @@ const effortName = (effort, offered) => (effort === "none" ? "Off"
   : ({ xhigh: "Extra high" })[effort] || cap(effort));
 // The levels in order, as the server has them (session.fit_effort): the nearest offered one, a higher one on a tie,
 // and thinking is never turned off in place of a level.
-const LEVELS = ["none", "low", "medium", "high", "xhigh", "max"];
+const LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
 function fitEffort(effort, offered) {
   if (!offered?.length || offered.includes(effort)) return effort;
   const at = LEVELS.includes(effort) ? LEVELS.indexOf(effort) : LEVELS.indexOf("high");
@@ -2610,6 +2610,7 @@ function setStopping(on) {
 }
 function setState(state) {
   view.state = state;
+  window.FreehandInsights?.update(view.session, state, api);
   if (syncModels() && state) prefetchModels();
   syncWaiting(state);
   queueMicrotask(() => dispatchEvent(new Event("freehand-state")));   // workspace tools follow the current session
@@ -3531,6 +3532,7 @@ function putInInput(text) {
 // *loading*: the page has just loaded, and the input is empty because nothing has been brought to it yet, not
 // because the draft of the new session was taken out
 function clearSession(loading = false) {
+  window.FreehandInsights?.update(null, null, api);
   window.freehandSuggestions?.leave();
   if (!loading) keepDraft();
   keep("freehand.lastSession", "");
@@ -4243,7 +4245,8 @@ const COMMANDS = [
    () => (view.session ? flagSession(view.session, "archived", !view.state.archived)
      : toast("there is no session yet"))],
   ["/mcp", "MCP servers", () => openSettings("mcp")],
-  ["/skills", "the skills a session here is told about", () => openSettings("skills")],
+  ["/skills", "manage skills and sync with Codex", () => openSettings("skills")],
+  ["/dashboard", "usage, speed, cache and cost", () => window.FreehandInsights.openDashboard(api)],
   ["/login", "sign in, or add an API key", () => openSettings("account")],
   ["/settings", "theme, notifications and the rest", () => openSettings("defaults")],
   ["/help", "keys and commands", () => help()],
@@ -4400,6 +4403,7 @@ function syncModels() {
   if (view.modelsContext === context) return false;
   view.modelsContext = context;
   view.models = null;
+  view.modelEfforts = null;
   view.modelsError = null;
   view.modelsLoading = null;
   if (document.querySelector(".pop.models")) closeMenus();
@@ -4420,6 +4424,8 @@ function prefetchModels() {
         return;
       }
       view.models = got.models || [];
+      view.modelMetadata = got.metadata || {};
+      view.catalogSource = got.source;
       view.modelEfforts = got.efforts || {};
       view.modelsError = null;
     })
@@ -4465,7 +4471,8 @@ const chooseModel = guard(async (picked) => {
     if (fitted !== before) chooseNext("reasoning_effort", fitted);
     toast(`model: ${picked}, for this new session${effortChange(before, picked)}`);
   } else if (picked !== modelNow() || view.state.pending?.model) {
-    setState((await api(at("config"), { key: "model", value: picked })).state);
+    setState((await api(at("config"), { key: "model", value: picked, session_only: true })).state);
+    if (view.state.context_warning) notice("The current history may exceed this model’s context window.");
     toast((view.state.busy ? `model: ${picked}, from your next message` : `model: ${picked}`)
       + (view.state.busy ? "" : effortChange(before, picked)));
   }
@@ -4477,6 +4484,18 @@ const chooseModel = guard(async (picked) => {
 // model (the server's own rule: its saved model, or the provider's default) is activated with the picked model in
 // one request; the server sets only the model on the stored profile, so edits made elsewhere are never overwritten.
 const chooseConnectionModel = guard(async (connection, model) => {
+  if (view.session) {
+    const id = view.session;
+    const result = await api(at("connection"), { id: connection.id, model });
+    if (id !== view.session) return;
+    closeMenus();
+    setState(result.state);
+    rememberModel(model, connection.id);
+    if (result.state.context_warning) notice("The current history may exceed this model’s context window.");
+    toast(connection.name + " · " + model);
+    input.focus();
+    return;
+  }
   const hasDefault = Boolean(connection.config.model || connection.default_model);
   await api("/api/workbench/connection", { operation: "activate", id: connection.id,
     ...(hasDefault ? {} : { model }) });
@@ -4491,7 +4510,7 @@ const chooseConnectionModel = guard(async (connection, model) => {
 
 const setEffort = guard(async (effort) => {
   if (!view.session) chooseNext("reasoning_effort", effort);
-  else setState((await api(at("config"), { key: "reasoning_effort", value: effort })).state);
+  else setState((await api(at("config"), { key: "reasoning_effort", value: effort, session_only: true })).state);
   input.focus();
 });
 const effortNow = () => (view.state ? view.state.pending?.reasoning_effort || view.state.reasoning_effort
@@ -4499,8 +4518,8 @@ const effortNow = () => (view.state ? view.state.pending?.reasoning_effort || vi
 // The efforts a model takes at this service. The server lists them for the open session's model, the default one
 // and every listed model; any other name (typed, or behind a gateway) is offered every level but "none".
 function effortsFor(model) {
-  if (view.state && model === modelNow() && view.state.efforts) return view.state.efforts;
   if (view.modelEfforts?.[model]) return view.modelEfforts[model];
+  if (view.state && model === modelNow() && view.state.efforts) return view.state.efforts;
   if (!view.state && model === view.overview?.model && view.overview?.efforts) return view.overview.efforts;
   return view.overview?.default_efforts || ["low", "medium", "high", "xhigh", "max"];
 }
@@ -4589,7 +4608,9 @@ function pickModelAndEffort() {
     if (current) button.append(icon("check"));        // by the name, so the sources stay in one column
     const source = listed ? modelSource(name) : "";
     if (source) button.append(el("span", "source", source));
-    button.title = name;
+    const limits = !connection && view.modelMetadata?.[name];
+    button.title = [name, limits?.context_window && "Context " + limits.context_window.toLocaleString(),
+      limits?.max_output_tokens && "Output " + limits.max_output_tokens.toLocaleString()].filter(Boolean).join(" · ");
     if (listed) {                                     // a name only typed is not one to keep
       const starred = starredOn(connection).has(name);
       const star = el("span", starred ? "star on" : "star");
@@ -4628,10 +4649,13 @@ function pickModelAndEffort() {
     const grouped = groupOrder.length > 0;
     if (grouped) {
       const heading = el("h3", "model-heading");
-      heading.append(mainName, " · ", el("span", "", "Default"));
+      heading.append(mainName, " · ", el("span", "", view.session ? "Session" : "Default"));
       list.append(heading);
     }
     if (!view.models) list.append(el("p", "empty", view.modelsError || "Loading models…"));
+    if (view.models && ["cache", "fallback"].includes(view.catalogSource)) {
+      list.append(el("p", "empty", view.catalogSource === "cache" ? "Using cached models" : "Catalog unavailable"));
+    }
     shown = ordered(null, available).filter(matches).map((name) => ({ name, connection: null }));
     if (typed && !shown.length) shown.push({ name: typed, connection: null });
     // A deliberate custom ID, never an advertised service model, still applies to the default connection.
@@ -4765,7 +4789,7 @@ function pickModelAndEffort() {
   search.focus({ preventScroll: true });
   watchMenu(pop, anchor);
   prefetchModels().then(() => { if (pop.isConnected) { draw(); place(); } });
-  if (!view.session) {
+  {
     // The other saved connections' models, one request per connection so a slow one does not hold the others
     // back — the default list's own request included. Only this panel's latest answers are drawn (guarded like
     // prefetchModels is), so an answer arriving after the panel was closed or reopened, or after the context
@@ -4793,9 +4817,10 @@ function pickModelAndEffort() {
       if (!current()) return;
       // Every overview item is a real connection (Settings' "Your connections" lists them all, the legacy
       // "current" profile included); only the active one is already the default list above.
-      const others = (overview.items || []).filter((item) => item.id !== overview.active);
+      const active = view.state?.connection || overview.active;
+      const others = (overview.items || []).filter((item) => item.id !== active);
       if (!others.length) return;                     // one connection: the panel is exactly as before
-      mainName = (overview.items || []).find((item) => item.id === overview.active)?.name || "";
+      mainName = (overview.items || []).find((item) => item.id === active)?.name || "";
       groupOrder = others;
       others.forEach((connection) => {
         // Without credentials its list cannot be fetched — except an OpenAI-compatible service, which lists
@@ -5832,7 +5857,16 @@ async function openSettings(tab = null, adding = null) {
       const extra = { skills: "skills", about: "health" }[tab];
       if (extra && window.freehandWorkbench) {
         const more = el("div", "settings-more");
-        if (tab === "skills") pane.prepend(more); else pane.append(more);
+        if (tab === "skills") {
+          pane.prepend(more);
+          const center = el("div");
+          pane.prepend(center);
+          window.SkillsCenter.mount(center, async (url, request) => {
+            const reply = await api(url, request);
+            if (request?.action) await loadCommands();
+            return reply;
+          });
+        } else pane.append(more);
         window.freehandWorkbench.render(extra, more);
       }
     };

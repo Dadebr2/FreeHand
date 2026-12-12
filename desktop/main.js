@@ -6,7 +6,7 @@
 // shows them. The server ends by itself once idle. Sessions, settings and credentials are the terminal's, in
 // ~/.freehand.
 const { app, BrowserWindow, Menu, dialog, ipcMain, shell, nativeImage, nativeTheme, screen } = require("electron");
-const { spawn } = require("node:child_process");
+const { execFile, spawn } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -417,7 +417,7 @@ async function launchWithRecovery() {
         await replayRecovery();
         createWindow(address + (readState().session || ""));
         keepServer(serviceBin);
-        if (!DEVELOPMENT && !SMOKE) setTimeout(() => checkUpdates(), 15000);
+        if (!DEVELOPMENT && !SMOKE) setTimeout(() => checkUpdates(process.platform === "win32"), 15000);
         return;
       } catch (failure) { error = failure.message; }
     } else error = "The bundled CLI is missing. Reinstall Freehand, or choose an existing CLI for development.";
@@ -467,7 +467,7 @@ ipcMain.handle("ack-ui-state", (event, changes) => {
   recovery.ack(recoveryPath(), changes);
 });
 let installedUpdates = null;
-async function checkUpdates() {
+async function checkUpdates(background = false) {
   if (DEVELOPMENT) return { message: "Updates are available in installed releases, not development builds." };
   if (!installedUpdates) {
     const metadata = require("./package.json");
@@ -481,15 +481,21 @@ async function checkUpdates() {
       channel: metadata.freehandUpdateChannel, macSigned: metadata.freehandMacSigned === true,
       platform: process.platform, arch: app.runningUnderARM64Translation ? "arm64" : process.arch, packageType,
       getUpdater: () => require("electron-updater").autoUpdater,
-      showDialog: (options) => dialog.showMessageBox(win, options), openExternal: (url) => shell.openExternal(url),
+      showDialog: (options) => win && !win.isDestroyed() && !app.isQuitting
+        ? dialog.showMessageBox(win, options) : { response: options.cancelId },
+      openExternal: (url) => shell.openExternal(url),
       callService, prepareInstall: () => prepareMacInstall(require("electron").autoUpdater),
+      t3Idle: () => new Promise((resolve) => {
+        execFile(path.join(process.resourcesPath, "freehand", "freehand-acp.exe"), ["--check-idle"],
+          { windowsHide: true, timeout: 5000 }, (error) => resolve(!error));
+      }),
       recoverService: () => restartService(false), saveDrafts: async () => {
         if (!win || win.isDestroyed()) throw new Error("No window to save");
         await win.webContents.executeJavaScript("keepDraft(); saveDrafts(); window.freehandStorage?.flush()");
       },
     });
   }
-  return installedUpdates();
+  return installedUpdates(background);
 }
 ipcMain.handle("check-updates", (event) => {
   if (!trusted(event)) throw new Error("Untrusted window");

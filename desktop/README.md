@@ -1,5 +1,7 @@
 # Freehand desktop
 
+[Windows, OpenCodex e T3 · Guia da versão Community](../docs/windows-native.md)
+
 A window around `freehand web`. The Electron shell has no agent logic: released builds include the CLI, while a
 development checkout prefers its own `.venv` CLI, then an installed `freehand`. It asks for the background server
 (`freehand web --background`, which starts one when there
@@ -136,7 +138,7 @@ release installers keep hardened runtime and notarization enabled. Do not distri
 
 ### Release and update channels
 
-The manual **Desktop release** workflow builds native macOS arm64/x64 and Linux artifacts. Signed macOS builds fail
+The manual **Desktop release** workflow builds native macOS arm64/x64, Linux and Windows artifacts. Signed macOS builds fail
 closed without `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_API_KEY_CONTENT`, `APPLE_API_KEY_ID`, and
 `APPLE_API_ISSUER` secrets. The key is materialized in a restricted temporary file, not printed. The workflow verifies
 code signing and notarization before accepting signed artifacts. `allow_unsigned=true` is an explicit exception for
@@ -146,13 +148,14 @@ code signing and notarization before accepting signed artifacts. `allow_unsigned
 
 - **preview** (default): discovers public GitHub releases including prereleases, even when their version is plain
   `0.2.0` rather than `0.2.0-beta.1`. Discovery considers the latest 100 releases and compares Semantic Versions.
-- **stable**: uses GitHub's latest stable release and excludes both GitHub prereleases and prerelease version strings.
+- **stable**: excludes GitHub prereleases and prerelease version strings. Windows looks for the newest release with a
+  matching installer; other platforms use GitHub's latest stable release.
 
 Neither channel installs an older or equal version. A channel is selected at build time, not inferred from the version
 suffix. There is no periodic background polling or download without confirmation. Downloading alone does not
 opt into installation on ordinary app quit.
 
-Publishing is an explicit workflow input and creates **one draft** after the shared CI checks and all three native
+Publishing is an explicit workflow input and creates **one draft** after the shared CI checks and all four native
 builds succeed. The publishing job checks file hashes/sizes, combines both macOS architectures into `latest-mac.yml`,
 keeps AppImage, deb and RPM entries in `latest-linux.yml`, and uploads installers, ZIPs, blockmaps, metadata and desktop
 checksums together. It refuses to overwrite an existing release or a tag on another commit. Review the draft, keep its
@@ -160,10 +163,31 @@ prerelease flag consistent with `channel`, and test it before publishing. See [r
 The official repository is fixed in `updates.js` and `scripts/release-updates.js`; forks must change these as well as
 `package.json` before distributing their own installers.
 
+### Windows: migrate the existing T3 provider
+
+The Windows x64 installer includes the ACP launcher. T3 registration is opt-in. The installer and updater never
+edit T3 settings or its profile junction.
+
+1. Finish Freehand tasks, close integrated terminals and Freehand conversations in T3, then install the new release
+   into the existing Freehand installation directory. If T3 keeps an ACP process running, exit T3 and retry.
+2. In T3 settings, edit your existing **FreeHand (Windows)** provider as a **Local ACP command**. Save the current
+   command and arguments for rollback, then set the command to the full path to
+   `<Freehand install directory>\resources\freehand\freehand-acp.exe` and clear the old arguments. Keep the same
+   provider entry, models, environment, and other settings. The launcher runs the adjacent `freehand.exe acp`.
+3. Leave `%USERPROFILE%\.t3\tools\freehand-native-profile` in place. If that directory exists, the launcher uses
+   it, including when it is a junction to `%USERPROFILE%\.freehand`. An existing `FREEHAND_HOME` override takes
+   precedence. Open a new T3 conversation to check that the provider connects. To roll back, restore the saved
+   command and arguments in that same provider entry.
+
+Windows checks for a matching GitHub release on desktop startup. Download and restart each require approval. The
+updater checks the installer bytes against the release asset SHA-256 reported by GitHub and the updater feed's
+SHA-512. An unsigned build depends on the authenticity of the GitHub repository and HTTPS. The installer refuses to
+replace the bundle while the launcher is serving T3; after an in-place upgrade, T3 uses the updated binary on its
+next launch without another settings edit. This does not change an existing standalone or WSL adapter.
+
 ### Checking and installing updates
 
-Use **Settings → Help → Check for updates** in an installed release. Installed builds also check once shortly after
-startup; development windows do not check.
+Use **Settings → Help → Check for updates** in an installed release. Installed builds also check once after startup.
 
 - Signed Mac applications use the ZIP for Apple Silicon or Intel (including Apple Silicon running under Rosetta).
   The current app and the target must be marked signed. Native macOS validation is completed **before** the local
@@ -176,7 +200,8 @@ startup; development windows do not check.
   another check during the current app session, without another download. Across app restarts, electron-updater's
   cache is reused and verified after checking the feed again; the app never silently installs a cached update.
 - Running tasks or integrated terminals block installation. Draft saving and service shutdown must succeed first;
-  errors leave the app open. An installer rejection after shutdown attempts to reconnect the local service, with
+  errors before installation leave the app open. A synchronous installer rejection after shutdown attempts to reconnect
+  the local service, with
   **Service Health & Recovery** available if that fails. Discovery failures are not reported as “up to date”.
 
 **Bootstrapping old previews:** 0.1.0/0.1.1 already shipped with the old updater. Install the first release containing

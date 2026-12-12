@@ -14,8 +14,8 @@ command -v freehand                # use this absolute path in your client's con
 ```
 
 The agent uses the same credentials, provider settings and sessions as the terminal and browser interfaces. It does
-not require a particular model provider. There is no interactive login over ACP; if credentials are missing, the
-prompt fails with instructions to run `freehand login`.
+not require a particular model provider. There is no interactive login over ACP; if credentials are missing, model
+prompts fail with instructions to run `freehand login`.
 
 Set defaults through Freehand's normal configuration, or put per-process overrides **before** `acp`:
 
@@ -23,8 +23,8 @@ Set defaults through Freehand's normal configuration, or put per-process overrid
 freehand --provider openai-chat --api-base http://localhost:8000/v1 --model local-model acp
 ```
 
-Overrides apply to new sessions, not to global defaults or the configuration of a loaded session. ACP model/mode
-selectors are not exposed in this version. Clients launched outside a terminal may have a different `PATH` and
+Overrides apply to new sessions, not to global defaults or the configuration of a loaded session. Clients launched
+outside a terminal may have a different `PATH` and
 environment; use an absolute executable path and arrange for any required API-key environment variable to be
 inherited. Do not put keys in command-line arguments.
 
@@ -71,6 +71,14 @@ only the ones you intend to use. See the
 These snippets follow the clients' documented format; see **Verification** below for what
 has actually been tested.
 
+### T3 Code on Windows
+
+For the Windows desktop bundle, configure **Local ACP command** with the absolute path to
+`resources/freehand/freehand-acp.exe` and leave the arguments empty. This windowless launcher starts its sibling
+`freehand.exe acp` with inherited stdio and uses Freehand's existing configuration. A host that can hide its child
+window can instead start `freehand.exe` directly with arguments `["acp"]`. No shell, WSL or adapter script is needed.
+If the host provides `FREEHAND_HOME`, the launcher preserves it. T3 can stop the server by closing stdin.
+
 ### Browser and other hosts
 
 A host such as Chrome ACP or OpenBot can launch the same command and supply its tools through `mcpServers` in
@@ -89,6 +97,20 @@ A host such as Chrome ACP or OpenBot can launch the same command and supply its 
   prompt resolves as `cancelled` after turn cleanup. A later prompt can continue the session.
 - `session/load`: uses an exact Freehand session ID, replays saved messages and tools, and binds the client's current
   MCP servers. The supplied `cwd` must match the saved working directory. History is replayed, not re-executed.
+- `session/set_config_option`: sets `model` or `reasoning_effort` for this session. `session/new` and `session/load`
+  return the available options. Use `configId` and a string `value` from that option. Effort has the ACP category
+  `thought_level` and is only offered for models with selectable levels.
+- `session/set_model`: accepts the legacy `modelId` from `models.availableModels` and sends a
+  `config_option_update` for older clients. It exposes the same choices as `session/set_config_option`.
+
+Discovery uses the session's configured provider. For a custom endpoint the provider reads its `/models` catalog
+and uses a cached result if discovery fails. ACP initialization does not wait on discovery. Both setters apply
+between prompts, persist in the session across reload, and leave the global defaults and connection profiles alone.
+
+After creating or loading a session, Freehand sends `available_commands_update`. The first nonempty text block can
+invoke a command, such as `/review` or a command Markdown file; other text and attachments remain intact. Commands
+and skills from the workspace are available only when project instructions are trusted. An unknown slash command
+is passed through as typed.
 
 Text, resource links, embedded UTF-8 resources and supported images are accepted. Resource links are passed to the
 model as references; the adapter does not fetch arbitrary URLs. Binary resources other than supported images and
@@ -104,6 +126,10 @@ permission-request mechanism. Commands run locally via Freehand's existing bash 
 returned ID to load a session; `freehand sessions --all` also lists the locally saved IDs.
 
 ## Session MCP
+
+Native Windows supports configured global MCP servers. The private Unix-socket bridge for client-supplied servers
+is unavailable: Freehand advertises HTTP MCP as disabled, skips forwarded client servers with a stderr diagnostic,
+and continues opening the session.
 
 Clients may supply **stdio** servers (`name`, `command`, `args`, `env`) and **Streamable HTTP** servers (`type: "http"`,
 `name`, `url`, `headers`). `env` and `headers` are arrays of `{ "name": "...", "value": "..." }` pairs, including when
@@ -140,11 +166,22 @@ Opening an ACP session does not automatically trust its project. Existing Freeha
 whether project instructions and skills are included, exactly as with other session entry points. Run Freehand
 interactively in the project if you want to make that trust decision. See [security.md](security.md).
 
-Freehand supports macOS and Linux, and Windows through WSL. In WSL the agent, `cwd`, command paths and loopback MCP
+Freehand supports macOS, Linux and native Windows. In WSL the agent, `cwd`, command paths and loopback MCP
 endpoint must be reachable from the same environment; a Windows host's `127.0.0.1` is not necessarily the agent's.
-Native Windows execution is not added by this adapter.
 
 ## Verification
+
+The configuration option API is adapted from [#543](https://github.com/microsoft/FreeHand/pull/543) by Sage
+(@neonfuz) and the session-only selection approach from [#351](https://github.com/microsoft/FreeHand/pull/351).
+Command discovery and expansion are adapted from [#363](https://github.com/microsoft/FreeHand/pull/363).
+Yuhang Li (@spnotold) authored #351 and #363.
+
+On Windows, set `FREEHAND_ACP_TEST_EXE` to either bundled executable and run the isolated tests against it:
+
+```powershell
+$env:FREEHAND_ACP_TEST_EXE = (Resolve-Path desktop/runtime/freehand/freehand-acp.exe).Path
+uv run pytest -q tests/test_acp.py -k 'initialize_validation or dynamic_models or advertised_user'
+```
 
 Offline subprocess tests run the actual `freehand acp` entry point against fake model and MCP servers: streaming,
 file writes, cancellation during model wait/stream/commands, restart/load, session MCP isolation, HTTP authentication

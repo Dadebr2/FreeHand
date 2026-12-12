@@ -46,6 +46,7 @@ from typing import Any, Callable, Iterator
 try:                                   # imported as freehand.runtime.agent
     from . import auth as _auth
     from . import providers as _providers
+    from . import catalogprovider as _catalogprovider
     from . import compaction as _compaction
     from . import osutil as _osutil
     from . import progress as _progress
@@ -55,6 +56,7 @@ except ImportError:                    # run as a script (container mode): its o
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import auth as _auth  # noqa: E402
     import providers as _providers  # noqa: E402
+    import catalogprovider as _catalogprovider  # noqa: E402
     import compaction as _compaction  # noqa: E402
     import osutil as _osutil  # noqa: E402
     import progress as _progress  # noqa: E402
@@ -65,7 +67,7 @@ StreamFailure, StreamInterrupted = _providers.StreamFailure, _providers.StreamIn
 iter_sse, read_stream = _providers.iter_sse, _providers.read_stream
 image_mime = _providers.image_mime
 
-VERSION = "0.1.5"
+VERSION = "0.2.0"
 H = Path(os.environ.get("FREEHAND_SESSION", "/freehand"))
 RUNTIME_DIR = Path(__file__).resolve().parent
 RETRY_DELAY_S = 0.2
@@ -718,6 +720,7 @@ class Agent:
         for d in (self.log_dir, self.state_dir, self.out_dir):
             d.mkdir(parents=True, exist_ok=True)
         self.cfg: dict[str, Any] = dict(DEFAULT_CONFIG)
+        self._config_bytes = b""
         self.prompt: str = ""
         self.items: list[dict[str, Any]] = []
         self.transcript_sha: str = ""
@@ -905,12 +908,13 @@ class Agent:
         with open(self.log_dir / "journal.jsonl", "a", encoding="utf-8", newline="\n") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
-    def load_config(self) -> None:
-        p = self.h / "config.json"
-        try:
-            raw = p.read_bytes()
-        except FileNotFoundError:
-            raw = write_json(p, DEFAULT_CONFIG)
+    def load_config(self, raw: bytes | None = None) -> None:
+        if raw is None:
+            p = self.h / "config.json"
+            try:
+                raw = p.read_bytes()
+            except FileNotFoundError:
+                raw = write_json(p, DEFAULT_CONFIG)
         try:
             data = json.loads(raw.decode("utf-8"))
             if not isinstance(data, dict):
@@ -927,6 +931,7 @@ class Agent:
             # Not DEFAULT_CONFIG's OPENAI_API_KEY for a config that names none: key_env() decides, by the address.
             cfg["api_key_env"] = None
         self.cfg = cfg
+        self._config_bytes = raw
 
     def load_prompt(self) -> None:
         p = self.h / "prompt.md"
@@ -943,33 +948,52 @@ class Agent:
         if self.cfg.get("progress_updates") is True:
             self.prompt += _progress.PROMPT
 
-    def switch_api(self, model: str, provider: str, **settings: Any) -> None:
+    def switch_api(self, model: str, provider: str, *, connection_changed: bool = False, **settings: Any) -> None:
         """Interactive, between turns: move the session to another API (a /model pick of a model that another API
         serves, e.g. Claude after GPT through one gateway). transcript.json is converted to that API's format, earlier
         reasoning is left out (it only verifies for the model that wrote it), and the model is told."""
         self.load_transcript_if_edited(when="between turns")
         old = self.provider.name
+        destination = _catalogprovider.get(provider)
         items = _providers.convert(self.items, old, provider)
         if items is None:
             raise ValueError(f"a session cannot move from {old} to {provider}; start a new one with /new")
         before, previous = len(self.items), self.cfg.get("model")
+        stripped = old == provider and connection_changed and self.provider.strip_reasoning(items)
         self.items = items
         self.cfg.update(model=model, provider=provider, **settings)
         if hasattr(self.provider, "close"):
             self.provider.close()
-        self.provider = _providers.get(provider)
+        self.provider = destination
+        self._ws_off = False
+        self.meta["auth"] = None
         self.load_prompt()                               # the image note names the new format
         self.request_ends = []
         self.edited_pending = False
-        if before:
+        if before and old != provider:
             self.notes.append(f"[harness] the person switched the model from {previous} to {model}. "
                               f"{self.h / 'transcript.json'} was converted to the "
                               f"{_providers.FORMAT_NAMES.get(provider, provider)} API format; earlier reasoning could "
                               f"not be carried over.")
+        if old != provider or connection_changed:
             self.journal("api_switch", model=model, before=old, after=provider, items_before=before,
                          items_after=len(items))
+        if before and (old != provider or stripped):
             self.save_transcript()
+        if old != provider or connection_changed:
             self.save_meta()
+
+    def context_window_warning(self) -> dict[str, Any] | None:
+        window = self.cfg.get("context_window")
+        if type(window) is not int or not self.items:
+            return None
+        tokens = self.context_est
+        if tokens is None:
+            tokens = self.meta.get("last_context_tokens") or _compaction.context_tokens(self)
+        if tokens < window:
+            return None
+        return {"context_tokens": tokens, "context_window": window,
+                "message": f"This history may not fit: about {tokens:,} tokens for a {window:,}-token window."}
 
     def append_note(self, text: str) -> None:
         """A harness note to the model: a developer message, on Claude a mid-conversation system message where the
@@ -1072,15 +1096,33 @@ class Agent:
         """Between turns: take up what another Freehand process did with this session since this one last saved it
         (the terminal and the browser both open on it). That process saved its transcript and, with it, its hash in
         meta.json; a person's edit of transcript.json leaves meta.json as it was, and is taken up as an edit."""
+        changed = False
+        try:
+            raw = (self.h / "config.json").read_bytes()
+        except OSError:
+            raw = self._config_bytes
+        if raw != self._config_bytes:
+            previous = self.cfg
+            self.load_config(raw)
+            changed = self.cfg != previous
+            if changed:
+                keys = ("provider", "api_base", "api_key_env", "auth", "accounts", "connection_id", "gateway")
+                if any(self.cfg.get(key) != previous.get(key) for key in keys):
+                    if hasattr(self.provider, "close"):
+                        self.provider.close()
+                    self.provider = _catalogprovider.get(self.cfg.get("provider"))
+                    self._ws_off = False
+                    self.request_ends = []
+                self.load_prompt()
         disk = read_json(self.state_dir / "meta.json", None)
         theirs = disk.get("transcript_sha") if isinstance(disk, dict) else None
         if not theirs or theirs == self.transcript_sha:
-            return False
+            return changed
         try:
             if sha((self.h / "transcript.json").read_bytes()) != theirs:
-                return False
+                return changed
         except FileNotFoundError:
-            return False
+            return changed
         self.load_state()
         self.context_est = None
         return True
@@ -1637,7 +1679,7 @@ class Agent:
         previous = getattr(self, "provider", None)
         if hasattr(previous, "close"):
             previous.close()
-        self.provider = _providers.get(self.cfg.get("provider"))
+        self.provider = _catalogprovider.get(self.cfg.get("provider"))
         self.load_prompt()
         self.meta["src_hash"] = src_hash(RUNTIME_DIR)   # the code running now is what is on disk
         if resumed:

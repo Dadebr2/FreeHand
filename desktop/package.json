@@ -1,7 +1,7 @@
 {
   "name": "freehand-desktop",
   "productName": "Freehand Community",
-  "version": "0.1.5",
+  "version": "0.2.0",
   "description": "A local-first AI workbench with a bundled Freehand CLI.",
   "homepage": "https://github.com/Dadebr2/FreeHand",
   "license": "MIT",
@@ -14,7 +14,7 @@
     "dist": "npm run bundle:cli && electron-builder",
     "bundle:cli": "node scripts/bundle-cli.js",
     "test:build-deps": "node ../tests/desktop_build_dependencies.js",
-    "test:updates": "node ../tests/desktop_updates.js && node ../tests/desktop_release_updates.js"
+    "test:updates": "node --test ../tests/desktop_updates.js ../tests/desktop_release_updates.js ../tests/desktop_t3_launcher.js"
   },
   "devDependencies": {
     "electron": "^45.0.0",
@@ -70,6 +70,7 @@
       ]
     },
     "nsis": {
+      "include": "build/installer.nsh",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "artifactName": "Freehand-Setup-${version}.${ext}"

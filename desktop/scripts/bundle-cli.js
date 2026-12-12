@@ -20,6 +20,12 @@ try {
   const binary = path.join(root, "desktop", "runtime", "freehand",
     process.platform === "win32" ? "freehand.exe" : "freehand");
   execFileSync(binary, ["--version"], { cwd: root, env: { ...process.env, FREEHAND_HOME: tmpHome }, stdio: "inherit" });
+  if (process.platform === "win32") {
+    const csc = path.join(process.env.SystemRoot, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe");
+    execFileSync(csc, ["/nologo", "/target:winexe", "/platform:x64", "/optimize+",
+      "/out:" + path.join(path.dirname(binary), "freehand-acp.exe"),
+      path.join(root, "desktop", "build", "freehand-acp.cs")], { stdio: "inherit", windowsHide: true });
+  }
 } finally {
   fs.rmSync(tmpHome, { recursive: true, force: true });
 }

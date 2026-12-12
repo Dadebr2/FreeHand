@@ -16,6 +16,13 @@ from freehand import session
 from freehand.runtime import auth
 
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
+LOCAL = {
+    "remember": "Save a note for this folder, or use --global",
+    "memory": "Find saved notes by keyword",
+    "forget": "Remove a saved note by number",
+    "swarm": "Parallel analysis and synthesis · /swarm [2-4] goal",
+    "insights": "Usage, cache, speed, cost and context edits",
+}
 BUILTIN = {
     "init": ("write an AGENTS.md for this repository",
              "Look through this repository and write an AGENTS.md at its root for coding agents that work here: "
@@ -61,6 +68,8 @@ def available(cwd: Path, project: bool = True, taken: Any = ()) -> list[dict[str
             about = session.front_matter(text).get("description") or _first_line(text)
             found[name] = {"name": name, "description": " ".join(about.split())[:200], "kind": "file",
                            "path": str(f)}
+    for name, about in LOCAL.items():
+        found[name] = {"name": name, "description": about, "kind": "local", "path": ""}
     gone = {str(t).lstrip("/") for t in taken}
     return sorted((c for c in found.values() if c["name"] not in gone), key=lambda c: c["name"])
 
@@ -74,6 +83,8 @@ def expand(cwd: Path, text: str, project: bool = True, taken: Any = ()) -> str |
     command = next((c for c in available(cwd, project, taken) if c["name"] == name), None)
     if command is None:
         return None
+    if command["kind"] == "local":
+        return text
     if command["kind"] == "builtin":
         body = BUILTIN[name][1]
     elif command["kind"] == "skill":

@@ -8,11 +8,16 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
 from fakes import FakeResponses, call, say
-from freehand import session
+from freehand import acp_mcp, session
+
+
+requires_client_mcp = pytest.mark.skipif(not acp_mcp.supported(), reason="client MCP needs the Unix socket bridge")
+requires_posix_shell = pytest.mark.skipif(os.name == "nt", reason="test uses POSIX shell and process semantics")
 
 
 class Peer:
@@ -20,8 +25,12 @@ class Peer:
         env = {k: v for k, v in os.environ.items()
                if not any(s in k for s in ("TOKEN", "API_KEY", "SECRET", "FREEHAND_SESSION"))}
         env["ACP_TEST_KEY"] = "offline-test"
-        self.proc = subprocess.Popen([sys.executable, "-m", "freehand", "acp"], env=env,
-                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        binary = env.get("FREEHAND_ACP_TEST_EXE")
+        argv = [sys.executable, "-m", "freehand", "acp"]
+        if binary:
+            argv = [binary] if Path(binary).name.lower() == "freehand-acp.exe" else [binary, "acp"]
+        self.proc = subprocess.Popen(argv, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         self.inbox = queue.Queue()
         self.seen = []
         self.n = 0
@@ -44,7 +53,9 @@ class Peer:
         self.proc.stdin.flush()
         return self.n
 
-    def until(self, predicate, timeout=15):
+    def until(self, predicate, timeout=None):
+        if timeout is None:
+            timeout = 45 if os.name == "nt" and not self.seen else 15
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             msg = self.inbox.get(timeout=max(.01, deadline - time.monotonic()))
@@ -105,6 +116,92 @@ def configure(srv):
                             "model": "offline", "session_titles": "off"})
 
 
+def test_dynamic_models_and_effort_stay_in_session(peers, tmp_path):
+    srv = FakeResponses([[say("offline answer")]])
+    catalog_requests = []
+
+    def get(handler):
+        catalog_requests.append(handler.path)
+        rows = [{"id": "offline", "reasoningEfforts": []},
+                {"id": "fixture/thinker", "reasoningEfforts": ["low", "high"]}]
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/json")
+        handler.end_headers()
+        handler.wfile.write(json.dumps({"data": rows}).encode())
+
+    srv.httpd.RequestHandlerClass.do_GET = get
+    configure(srv)
+    before = session.settings_path().read_bytes()
+    try:
+        peer = peers()
+        peer.initialize()
+        assert not catalog_requests
+        opened = peer.request("session/new", {"cwd": str(tmp_path), "mcpServers": []})
+        sid = opened["sessionId"]
+        assert catalog_requests == ["/models"]
+        assert opened["models"]["availableModels"][1]["modelId"] == "fixture/thinker"
+        assert [o["id"] for o in opened["configOptions"]] == ["model"]
+        peer.request("session/set_model", {"sessionId": sid, "modelId": "fixture/thinker"})
+        model_update = updates(peer, "config_option_update")[-1]["configOptions"]
+        assert model_update[1]["category"] == "thought_level"
+        assert [o["value"] for o in model_update[1]["options"]] == ["low", "high"]
+        effort = {"sessionId": sid, "configId": "reasoning_effort"}
+        invalid = peer.response(peer.send("session/set_config_option", {**effort, "value": "medium"}))
+        assert invalid["error"]["code"] == -32602
+        selected = peer.request("session/set_config_option", {**effort, "value": "high"})
+        assert selected["configOptions"][1]["currentValue"] == "high"
+        assert peer.response(peer.prompt(sid, "Use the chosen model"))["result"]["stopReason"] == "end_turn"
+        assert srv.requests[-1]["model"] == "fixture/thinker"
+        assert srv.requests[-1]["reasoning"]["effort"] == "high"
+        peer.close()
+        resumed = peers()
+        resumed.initialize()
+        reloaded = resumed.request("session/load", {"sessionId": sid, "cwd": str(tmp_path), "mcpServers": []})
+        assert reloaded["models"]["currentModelId"] == "fixture/thinker"
+        assert reloaded["configOptions"][1]["currentValue"] == "high"
+        assert session.settings_path().read_bytes() == before
+    finally:
+        srv.close()
+
+
+def test_advertised_user_command_expands_without_trusting_project(peers, tmp_path, isolated_home):
+    commands = isolated_home / "commands"
+    commands.mkdir(parents=True)
+    (commands / "fixture.md").write_text("---\ndescription: Fixture command\n---\nCheck $ARGUMENTS", encoding="utf-8")
+    project_commands = tmp_path / ".freehand" / "commands"
+    project_commands.mkdir(parents=True)
+    (project_commands / "private.md").write_text("Untrusted fixture", encoding="utf-8")
+    srv = FakeResponses([[say("done")]])
+    configure(srv)
+    try:
+        peer = peers()
+        peer.initialize()
+        sid = peer.new(tmp_path)
+        announced = peer.until(lambda m: m.get("params", {}).get("update", {}).get("sessionUpdate")
+                               == "available_commands_update")
+        commands = {c["name"]: c["description"] for c in announced["params"]["update"]["availableCommands"]}
+        assert commands["fixture"] == "Fixture command"
+        assert "review" in commands and "private" not in commands
+        blocks = [{"type": "text", "text": "/fixture example"},
+                  {"type": "text", "text": "/review must stay literal"}]
+        result = peer.request("session/prompt", {"sessionId": sid, "prompt": blocks})
+        assert result == {"stopReason": "end_turn"}
+        assert "Check example\n\n/review must stay literal" in json.dumps(srv.requests[-1]).replace("\\n", "\n")
+    finally:
+        srv.close()
+
+
+def test_acp_registered_local_command_does_not_require_credentials(peers, tmp_path):
+    peer = peers()
+    peer.initialize()
+    sid = peer.new(tmp_path)
+    model_prompt = peer.response(peer.prompt(sid, "ordinary model prompt"))
+    assert "Authentication required" in model_prompt["error"]["message"]
+    result = peer.response(peer.prompt(sid, "/memory"))
+    assert result["result"] == {"stopReason": "end_turn"}
+    assert updates(peer, "agent_message_chunk")
+
+
 def updates(peer, kind):
     return [m["params"]["update"] for m in peer.seen if m.get("method") == "session/update"
             and m["params"]["update"]["sessionUpdate"] == kind]
@@ -117,15 +214,21 @@ def test_initialize_validation_and_stdout(peers, tmp_path):
     hello = peer.initialize()
     assert hello["protocolVersion"] == 1
     assert hello["agentCapabilities"]["loadSession"]
-    assert hello["agentCapabilities"]["mcpCapabilities"] == {"http": True, "sse": False}
+    assert hello["agentCapabilities"]["mcpCapabilities"] == {"http": os.name != "nt", "sse": False}
     assert peer.response(peer.send("not/a/method"))["error"]["code"] == -32601
     for params in ({"cwd": ".", "mcpServers": []}, {"cwd": str(tmp_path), "mcpServers": [{}]}):
         assert peer.response(peer.send("session/new", params))["error"]["code"] == -32602
     sid = peer.new(tmp_path)
     assert (session.sessions_dir() / sid / "config.json").is_file()
     assert not json.loads((session.sessions_dir() / sid / "config.json").read_text())["project_instructions"]
+    if os.name == "nt":
+        sid = peer.new(tmp_path, [{"name": "forwarded", "command": sys.executable, "args": [], "env": []}])
+        bound = acp_mcp.binding(session.sessions_dir() / sid)
+        assert bound is not None and bound["names"] == []
+        peer.close()
 
 
+@requires_posix_shell
 def test_prompt_bash_stream_and_reload(peers, tmp_path):
     srv = FakeResponses([[call("bash", 1, command="printf acp-demo > result.txt; printf running")],
                          [say("Done ✓")], [say("Resumed")]])
@@ -153,6 +256,7 @@ def test_prompt_bash_stream_and_reload(peers, tmp_path):
         srv.close()
 
 
+@requires_posix_shell
 def test_cancel_running_command_and_continue(peers, tmp_path):
     command = "echo $$ > command.pid; printf started; sleep 20; touch should-not-exist"
     srv = FakeResponses([[call("bash", 1, command=command)], [say("Again")]])
@@ -180,6 +284,7 @@ def test_cancel_running_command_and_continue(peers, tmp_path):
         srv.close()
 
 
+@requires_client_mcp
 def test_session_mcp_stdio_is_real_private_and_literal(peers, tmp_path, monkeypatch):
     import shlex
     from test_mcp import STDIO_SERVER
@@ -238,6 +343,7 @@ def test_image_and_embedded_context_survive_reload(peers, tmp_path):
         srv.close()
 
 
+@requires_client_mcp
 def test_load_refreshes_only_session_mcp_names(peers, tmp_path):
     srv = FakeResponses([[say("First")], [say("Second")], [say("Third")]])
     configure(srv)
@@ -274,7 +380,8 @@ def test_load_replays_a_history_longer_than_the_output_queue(peers, tmp_path):
             f.write(json.dumps({"kind": "assistant", "text": f"answer {n}"}) + "\n")
     resumed = peers()
     resumed.initialize()
-    assert resumed.request("session/load", {"sessionId": sid, "cwd": str(tmp_path), "mcpServers": []}) == {}
+    loaded = resumed.request("session/load", {"sessionId": sid, "cwd": str(tmp_path), "mcpServers": []})
+    assert loaded["models"]["currentModelId"]
     asked = [u["content"]["text"] for u in updates(resumed, "user_message_chunk")]
     answered = [u["content"]["text"] for u in updates(resumed, "agent_message_chunk")]
     assert asked == [f"question {n}" for n in range(turns)]
@@ -332,6 +439,7 @@ def test_cancel_model_wait_and_stream_then_continue(peers, tmp_path, monkeypatch
         srv.close()
 
 
+@requires_posix_shell
 def test_eof_during_a_command_stops_it(peers, tmp_path):
     srv = FakeResponses([[call("bash", 1, command="sleep 20; touch should-not-exist")]])
     configure(srv)
@@ -347,6 +455,7 @@ def test_eof_during_a_command_stops_it(peers, tmp_path):
         srv.close()
 
 
+@requires_client_mcp
 def test_two_prompts_run_concurrently_with_distinct_cwds_and_mcp(peers, tmp_path):
     from test_acp_mcp import http_server
     barrier = threading.Barrier(2)
@@ -449,8 +558,8 @@ def test_a_client_that_does_not_read_stdout_cannot_hold_the_agent_open():
 
 
 def test_a_prompt_another_process_took_first_is_reported_as_not_sent(tmp_path):
-    import fcntl
     from freehand import acp, control
+    from freehand.runtime import osutil
     srv = FakeResponses([[say("sent the second time")]])
     configure(srv)
     out = []
@@ -473,8 +582,7 @@ def test_a_prompt_another_process_took_first_is_reported_as_not_sent(tmp_path):
         def taken_first(*args):
             # another Freehand process takes the session after send() found it free and before the turn locks it
             ctl.work = work
-            with open(ctl.dir / ".state" / "session.lock", "a+") as elsewhere:
-                fcntl.flock(elsewhere, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with osutil.file_lock(osutil.session_lock_path(ctl.dir), blocking=False):
                 work(*args)
 
         ctl.work = taken_first
@@ -506,8 +614,8 @@ def test_a_sender_waiting_for_room_is_released_when_the_client_stops_reading(mon
         assert not sender.is_alive() and wire.stopped.is_set()
     finally:
         wire.done.set()
-        wire.thread.join(2)
         os.close(read_end)
+        wire.thread.join(2)
         sys.stdout.close()
 
 

@@ -19,7 +19,7 @@ from collections import deque
 from pathlib import Path
 from typing import Any, Callable
 
-from freehand import export, hooks, inputs, session, ui
+from freehand import connections, export, hooks, inputs, localcommands, memory, session, ui
 from freehand.runtime import osutil
 from freehand.runtime.agent import Agent, Cancelled, SessionBusy, image_part
 from freehand.snapshots import SnapshotError, Snapshots
@@ -304,7 +304,8 @@ class Controller:
                 "connection": cfg.get("connection_id") or "current",
                 "account": self.account(), "service": ui.service_text(cfg, str(m.get("auth") or "")),
                 "context_tokens": m.get("last_context_tokens") or 0, "context_window": cfg.get("context_window"),
-                "context_share": ui.context_share(self.agent), "cost": ui.cost_text(self.agent, long=False),
+                "context_share": ui.context_share(self.agent), "context_warning": self.agent.context_window_warning(),
+                "cost": ui.cost_text(self.agent, long=False),
                 "model_calls": m.get("model_calls", 0),
                 "since": self.asked_at if self.busy else self.elsewhere_since if self.elsewhere else None,
                 "steer": bool(hasattr(self.agent.provider, "steerable") and self.agent.provider.steerable(self.agent)),
@@ -507,7 +508,11 @@ class Controller:
             raise ControlError("The message is empty.")
         text = text or "(see the image)"
         with self.lock:
+            if localcommands.parse(text) and (images or self.busy):
+                raise ControlError("Use this command without images, when the session is idle.")
             if self.busy:
+                if getattr(self, "_local_running", False):
+                    raise ControlError("Wait for the local command to finish.")
                 parts = [image_part(data) for _, data in images or []]
                 attachments = [{"name": name, "picture": export.store_image(self.dir / ".state" / "queue", data).name}
                                for name, data in images or []]
@@ -523,7 +528,7 @@ class Controller:
                 self.elsewhere = True
                 raise ControlError("The model is working on this session in another Freehand window or terminal. "
                                    "Your message stays in the input: send it once that turn is done.")
-            problem = session.credentials_problem(self.agent.cfg)
+            problem = None if localcommands.parse(text) else session.credentials_problem(self.agent.cfg)
             if problem:
                 raise ControlError(problem)
             self.invalidate_suggestion()
@@ -531,6 +536,7 @@ class Controller:
             self.stopping = False
             self.busy = True
             self.asked_at = time.time()
+            self._local_running = bool(localcommands.parse(text))
         self.emit({"type": "user", "text": text, "images": len(images or []), "n": len(self.asked())})
         self.worker = threading.Thread(target=self.work, args=(text, images or []), name="freehand-turn", daemon=True)
         self.worker.start()
@@ -645,8 +651,32 @@ class Controller:
                 return str(exc)
         return None
 
+    def history_for_swarm(self):
+        return [item for item in history(self.dir) if item.get("type") in ("user", "assistant")][-6:]
+
     def turn(self, text: str, images: list[tuple[str, bytes]]) -> bool:
         self.agent.sync()                    # turns run meanwhile by another Freehand on this session come first
+        command = localcommands.parse(text)
+        if command:
+            try:
+                result = localcommands.run(self, *command)
+                if command[0] == "swarm" and command[1] not in ("status", ""):
+                    with self.agent._session_lock():
+                        self.agent.sync()
+                        self.agent.journal("assistant", text=text + "\n\n" + result)
+                        self.agent.items.append(self.agent.provider.user([{"type": "input_text", "text": text}]))
+                        answer = said_item(self.agent.provider.name, result)
+                        if answer:
+                            self.agent.items.append(answer)
+                        self.agent.save_transcript()
+                        self.agent.save_meta()
+            except Exception as exc:
+                result = f"Command failed ({type(exc).__name__})."
+                if isinstance(exc, ValueError):
+                    result = str(exc)
+            self.emit({"type": "text", "delta": result})
+            self.emit({"type": "turn_end", "status": "interrupted" if self.stopping else "replied", "summary": ""})
+            return True
         asked, at, sent = text, len(self.agent.items), time.time()
         snap: dict[str, Any] = {}
         self._turn_tools = 0
@@ -667,6 +697,9 @@ class Controller:
         if self.fresh:
             trusted = self.agent.cfg.get("project_instructions", True) is not False
             text = session.context_block(self.cwd, project=trusted, mcp_names=self.mcp_names) + text
+            notes = memory.recall(self.cwd, asked)
+            if notes:
+                text = text.replace("</context>\n\n", notes + "</context>\n\n", 1)
             self.fresh = False
         elif self.mcp_refresh is not None:
             text = self.mcp_refresh + "\n\n" + text
@@ -1090,15 +1123,88 @@ class Controller:
         return {"items": rows, "tokens": tokens, "window": self.agent.cfg.get("context_window"),
                 "path": str(self.dir / "transcript.json")}
 
-    def configure(self, key: str, value: Any) -> None:
+    def model_catalog(self, connection_id: str | None = None, *, refresh: bool = False) -> dict[str, Any]:
+        with self.lock:
+            config = dict(self.agent.cfg)
+        if connection_id is not None and connection_id != (config.get("connection_id") or "current"):
+            config = connections.picker_config(connection_id, self.cwd)
+        return connections.model_catalog(config, refresh=refresh)
+
+    def set_model(self, model: str, *, reasoning_effort: str | None = None,
+                  save_default: bool = False) -> dict[str, Any]:
+        return self._select_model(model, reasoning_effort, save_default=save_default)
+
+    def switch_connection(self, connection_id: str, *, model: str | None = None,
+                          reasoning_effort: str | None = None) -> dict[str, Any]:
+        if not isinstance(connection_id, str) or not connection_id:
+            raise ControlError("Choose a saved connection.")
+        return self._select_model(model, reasoning_effort, connection_id=connection_id)
+
+    def _select_model(self, model: str | None, effort: str | None, *, connection_id: str | None = None,
+                      save_default: bool = False) -> dict[str, Any]:
+        with self.lock:
+            if self.busy or self.closed:
+                raise ControlError("The session must be idle to switch models or connections.")
+            try:
+                with self.agent._session_lock():
+                    self.agent.sync()
+                    cfg = self.agent.cfg
+                    replace = set()
+                    if connection_id is not None:
+                        cfg = connections.picker_config(connection_id, self.cwd)
+                        replace = {*session.CONNECTION_SETTINGS, "accounts", "model_defaults", "connection_id",
+                                   "catalog_efforts"}
+                    model = cfg.get("model") if model is None and connection_id is not None else model
+                    if not isinstance(model, str) or not model.strip() or len(model) > 512:
+                        raise ControlError("Choose a model ID.")
+                    selected = connections.select_model(cfg, model)
+                    if effort is not None:
+                        self._check_effort(selected, model, effort)
+                        selected["reasoning_effort"] = effort
+                    fields = replace or {"model", *session.MODEL_DEFAULT_KEYS, "provider", "api_base",
+                                         "api_key_env", "auth", "accounts", "catalog_efforts"}
+                    changes = {key: selected[key] for key in fields if key in selected}
+                    self._apply_model_config(changes, replace - changes.keys())
+            except (SessionBusy, ValueError) as exc:
+                raise ControlError(str(exc)) from None
+            if save_default:
+                session.save_session_setting(self.agent.cfg, "model", model)
+                if effort is not None:
+                    session.save_session_setting(self.agent.cfg, "reasoning_effort", effort)
+            return self.state()
+
+    def _apply_model_config(self, changes: dict[str, Any], removed: set[str]) -> None:
+        self.suggestions.cancel()
+        agent = self.agent
+        path = self.dir / "config.json"
+        disk = json.loads(path.read_text(encoding="utf-8"))
+        for key in removed:
+            disk.pop(key, None)
+        disk.update(changes)
+        model, provider = changes["model"], changes["provider"]
+        connection_changed = any(agent.cfg.get(key) != disk.get(key) for key in
+                                 ("api_base", "auth", "api_key_env", "gateway", "accounts", "connection_id"))
+        if provider != agent.provider.name or connection_changed:
+            settings = {key: value for key, value in changes.items() if key not in ("model", "provider")}
+            agent.switch_api(model, provider, connection_changed=connection_changed, **settings)
+        session._atomic_write_json(path, disk)
+        agent.load_config()
+        agent.journal("configuration", model=model, provider=provider)
+        self.mine()
+
+    @staticmethod
+    def _check_effort(cfg: dict, model: str, value: Any) -> None:
+        offered = session.model_efforts(cfg, model)
+        if value not in offered:
+            raise ControlError(f"{model} takes the effort {ui.efforts_text(offered)}." if offered
+                               else f"The reasoning effort of {model} cannot be set.")
+
+    def configure(self, key: str, value: Any, *, save_default: bool = True) -> None:
         """The model or the reasoning effort of this session (and, like /model, of new ones). Chosen while the model
         works, it is set when the turn is over: a turn does not change model halfway."""
         if key == "reasoning_effort":
             model = self.pending.get("model") or self.agent.cfg.get("model")
-            offered = session.model_efforts(self.agent.cfg, model)
-            if value not in offered:
-                raise ControlError(f"{model} takes the effort {ui.efforts_text(offered)}." if offered
-                                   else f"The reasoning effort of {model} cannot be set.")
+            self._check_effort(self.agent.cfg, model, value)
         if key in ("progress_updates", "next_question"):
             if type(value) is not bool:
                 raise ControlError(f"{key} must be true or false.")
@@ -1112,28 +1218,29 @@ class Controller:
             raise ControlError(f"{key} cannot be set here.")
         with self.lock:
             if self.busy:
+                if not save_default:
+                    raise ControlError("The session must be idle to configure the model.")
                 self.pending[key] = value
                 return
-        self.suggestions.cancel()
-        changes: dict[str, Any] = {key: value}
-        if key == "model":
-            gw = self.agent.cfg.get("gateway")
-            route = session.gateway_route(value, gw) if gw else None
-            if route and route["provider"] != self.agent.provider.name:
-                try:                                 # e.g. GPT -> Claude through one gateway: another transcript format
-                    self.agent.switch_api(value, **route)
-                except ValueError as exc:
-                    raise ControlError(str(exc)) from None
-                changes.update(route)
-            changes.update(session.model_changes(self.agent.cfg, value))
-        cfg = json.loads((self.dir / "config.json").read_text(encoding="utf-8"))
-        cfg.update(changes)
-        session._atomic_write_json(self.dir / "config.json", cfg)
-        self.agent.cfg.update(changes)
-        if key == "progress_updates":
-            self.agent.load_prompt()
-        self.mine()                                  # a switch of API is journaled
-        if key in ("model", "reasoning_effort"):
-            session.save_session_setting(self.agent.cfg, key, value)
-        else:
-            session.save_setting(key, value)
+            if key == "model":
+                self.set_model(value, save_default=save_default)
+                return
+            self.suggestions.cancel()
+            try:
+                with self.agent._session_lock():
+                    path = self.dir / "config.json"
+                    cfg = json.loads(path.read_text(encoding="utf-8"))
+                    cfg[key] = value
+                    session._atomic_write_json(path, cfg)
+                    self.agent.load_config()
+                    if key == "progress_updates":
+                        self.agent.load_prompt()
+                    self.agent.journal("configuration", key=key)
+                    self.mine()
+            except SessionBusy as exc:
+                raise ControlError(str(exc)) from None
+            if save_default:
+                if key == "reasoning_effort":
+                    session.save_session_setting(self.agent.cfg, key, value)
+                else:
+                    session.save_setting(key, value)

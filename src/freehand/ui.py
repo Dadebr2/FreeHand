@@ -3114,6 +3114,17 @@ def efforts_text(offered: list[str]) -> str:
 def models_reply(cfg: dict[str, Any]) -> dict[str, Any]:
     """A model list for the browser (the connection's saved list when it has one), with the reasoning efforts each
     listed model takes at this service."""
+    from freehand import providercatalog
+    # Keep the regular SDK discovery path (including its error handling) for other services.
+    target = providercatalog.endpoint(cfg)
+    if target and not cfg.get("gateway") and (cfg.get("provider") == "openai-responses" or
+                                             target[0] in ("http://127.0.0.1:10100/v1", "http://localhost:10100/v1")):
+        catalog = connections.model_catalog(cfg, refresh=True)
+        rows = catalog["models"]
+        return {"models": [row["id"] for row in rows], "current": cfg.get("model"),
+                "models_scope": models_scope(cfg), "source": catalog["source"],
+                "metadata": {row["id"]: row for row in rows},
+                "efforts": {row["id"]: row["efforts"] for row in rows}}
     models = offered_models(cfg)
     return {"models": models, "current": cfg.get("model"), "models_scope": models_scope(cfg),
             "efforts": {name: session.model_efforts(cfg, name) for name in models if isinstance(name, str)}}

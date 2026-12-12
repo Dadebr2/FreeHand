@@ -1,9 +1,8 @@
 name: Windows installer
 
 on:
-  pull_request:
+  push:
     branches: [windows-native]
-    types: [closed]
   workflow_dispatch:
 
 permissions:
@@ -13,10 +12,13 @@ jobs:
   build:
     if: >-
       github.repository == 'Dadebr2/FreeHand' &&
-      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/windows-native') ||
-       github.event.pull_request.merged == true)
+      github.ref == 'refs/heads/windows-native' &&
+      (github.event_name == 'workflow_dispatch' || !github.event.deleted)
     runs-on: windows-latest
     timeout-minutes: 45
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      artifact: ${{ steps.release.outputs.artifact }}
     defaults:
       run:
         working-directory: desktop
@@ -25,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -33,24 +35,152 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: desktop/package-lock.json
-      - run: uv sync --locked
+      - run: uv sync --locked --extra dev
+      - name: Check Windows integration before packaging
+        working-directory: .
+        run: |
+          uv run --no-sync pyflakes src tests .github/scripts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv run --no-sync pytest -q tests/test_provider_integration.py tests/test_models_by_connection.py `
+            tests/test_model_discovery.py tests/test_model_efforts.py tests/test_saved_model_lists.py `
+            tests/test_acp.py tests/test_memory.py tests/test_skills_center.py tests/test_usercommands.py `
+            tests/test_insights.py tests/test_swarm.py tests/test_windows_installer_workflow.py `
+            tests/desktop_migrate_t3_test.py tests/test_server.py
       - run: npm ci
       - run: npm run test:build-deps
       - run: npm run test:updates
-      - run: npm run dist -- --win --publish never
-      - name: Check the packaged CLI and checksum the installer
+      - name: Validate release versions
+        id: release
         run: |
-          & './dist/win-unpacked/resources/freehand/freehand.exe' --version
+          $version = node -e 'const {version} = require("./package.json");
+            const lock = require("./package-lock.json");
+            require("./scripts/release-updates").settings(version, "preview", false);
+            if (version !== lock.version || version !== lock.packages[""].version) throw Error("Lockfile version mismatch");
+            console.log(version);'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $setup = @(Get-ChildItem -File dist/Freehand-Setup-*.exe)
-          if ($setup.Count -ne 1) { throw 'Expected exactly one NSIS installer' }
-          $hash = (Get-FileHash -LiteralPath $setup[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $($setup[0].Name)" | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+          $check = @'
+          import sys
+          from freehand import __version__
+          from freehand.runtime.agent import VERSION
+          sys.exit(__version__ != sys.argv[1] or VERSION != sys.argv[1])
+          '@
+          uv run --locked python -c $check $version
+          if ($LASTEXITCODE -ne 0) { throw 'CLI and desktop versions must match' }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "artifact=Freehand-Windows-x64-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
+      - run: npm run dist -- --win --publish never
+      - name: Check the packaged CLI, ACP launcher, and GitHub release assets
+        env:
+          FREEHAND_PACKAGED_ACP: dist/win-unpacked/resources/freehand/freehand-acp.exe
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          $env:FREEHAND_HOME = Join-Path $env:RUNNER_TEMP 'freehand-package-smoke'
+          $version = & './dist/win-unpacked/resources/freehand/freehand.exe' --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($version -notmatch "(^| )$([regex]::Escape($env:VERSION))$") { throw 'Bundled CLI version mismatch' }
+          node --test --test-name-pattern 'bundled ACP' ../tests/desktop_t3_launcher.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $private = Get-ChildItem dist/win-unpacked/resources/freehand -File -Recurse | Where-Object {
+            $_.Name -in @('SKILL.md','auth.json','settings.json','transcript.json','messages.json',
+              'memory.sqlite3','skills-center.json','workbench.sqlite3','statev2.sqlite','.env') -or
+              $_.FullName -match '[\\/]\.(freehand|codex|t3)[\\/]'
+          }
+          if ($private) { throw 'Personal profile data must never be packaged' }
+          node scripts/release-updates.js verify-windows dist
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: Freehand-Windows-x64-${{ github.run_number }}
+          name: ${{ steps.release.outputs.artifact }}
           if-no-files-found: error
           compression-level: 0
           path: |
-            desktop/dist/Freehand-Setup-*.exe
+            desktop/dist/Freehand-Setup-${{ steps.release.outputs.version }}.exe
+            desktop/dist/Freehand-Setup-${{ steps.release.outputs.version }}.exe.blockmap
+            desktop/dist/latest.yml
             desktop/dist/SHA256SUMS.txt
+
+  publish:
+    needs: build
+    if: >-
+      github.repository == 'Dadebr2/FreeHand' && github.event_name == 'push' &&
+      github.ref == 'refs/heads/windows-native' && !github.event.deleted &&
+      vars.FREEHAND_PUBLISH_PREVIEWS == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    # The explicit multiplatform release workflow uses the same tags and concurrency group.
+    concurrency:
+      group: desktop-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: ${{ runner.temp }}/windows-release
+      - name: Publish verified Windows preview
+        working-directory: ${{ runner.temp }}/windows-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_COMMIT: ${{ github.sha }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          from urllib.parse import urlencode
+
+          repo = f"repos/{os.environ['GH_REPO']}"
+          commit, version = os.environ['RELEASE_COMMIT'], os.environ['VERSION']
+          tag = f"v{version}"
+          installer = f"Freehand-Setup-{version}.exe"
+          files = [installer, f"{installer}.blockmap", "latest.yml", "SHA256SUMS.txt"]
+          ref = f"refs/tags/{tag}"
+
+          def gh(*args):
+              return subprocess.check_output(["gh", *args], text=True).strip()
+
+          releases = gh("api", "--paginate", f"{repo}/releases?per_page=100", "--jq", ".[].tag_name")
+          refs = gh("api", f"{repo}/git/matching-refs/tags/{tag}", "--jq", ".[].ref")
+          if tag in releases.splitlines() or ref in refs.splitlines():
+              print(f"{tag} already has a release, draft or tag; nothing changed.")
+              raise SystemExit(0)
+
+          digests = {}
+          for name in files:
+              digest = hashlib.sha256()
+              with Path(name).open("rb") as asset:
+                  for chunk in iter(lambda: asset.read(1024 * 1024), b""):
+                      digest.update(chunk)
+              digests[name] = digest.hexdigest()
+          if Path(files[-1]).read_text(encoding="ascii").splitlines() != [
+              f"{digests[name]}  {name}" for name in files[:-1]
+          ]:
+              raise SystemExit("Release artifact checksums do not match the Windows build")
+
+          # Create the ref without force: a concurrent tag creation must fail rather than reuse the tag.
+          gh("api", "--method", "POST", f"{repo}/git/refs", "-f", f"ref={ref}", "-f", f"sha={commit}")
+          draft = json.loads(gh("api", "--method", "POST", f"{repo}/releases", "-f", f"tag_name={tag}",
+                                "-f", f"target_commitish={commit}", "-F", "draft=true", "-F", "prerelease=true",
+                                "-f", "make_latest=false", "-f", f"name=Freehand {version} (Windows preview)",
+                                "-f", "body=Windows x64 preview. Verify manual downloads against SHA256SUMS.txt."))
+          endpoint = f"{repo}/releases/{draft['id']}"
+          upload_url = f"https://uploads.github.com/{endpoint}/assets"
+          for name in files:
+              gh("api", "--method", "POST", f"{upload_url}?{urlencode({'name': name})}",
+                 "-H", "Content-Type: application/octet-stream", "--input", name, "--silent")
+          uploaded = json.loads(gh("api", endpoint))
+          assets = uploaded["assets"]
+          if (uploaded["tag_name"] != tag or not uploaded["draft"] or not uploaded["prerelease"]
+              or len(assets) != len(files) or {a["name"]: (a["state"], a.get("digest")) for a in assets}
+              != {name: ("uploaded", f"sha256:{digest}") for name, digest in digests.items()}):
+              raise SystemExit("GitHub draft assets do not match the verified Windows build")
+          if gh("api", f"{repo}/git/ref/tags/{tag}", "--jq", ".object.sha") != commit:
+              raise SystemExit("Release tag no longer points to the build commit")
+          gh("api", "--method", "PATCH", endpoint, "-F", "draft=false", "-F", "prerelease=true",
+             "-f", "make_latest=false", "--silent")
+          print(f"Published {tag} as a Windows preview.")
+          PY

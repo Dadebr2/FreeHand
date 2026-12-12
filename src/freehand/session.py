@@ -16,7 +16,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Iterator
 
-from freehand import modelmetadata
+from freehand import modelmetadata, providercatalog
 from freehand.runtime import auth, osutil, providers
 from freehand.runtime.agent import DEFAULT_CONFIG, base_model
 
@@ -43,6 +43,7 @@ USER_SETTINGS = ("model", "reasoning_effort", "api_base", "auth", "api_key_env",
                  "unbounded_connection_retries", "stream_idle_timeout_ms", "compaction", "progress_updates",
                  "next_question", "send_reasoning",
                  "context_window", "max_output_tokens", "model_options", "service_tier")
+MODEL_DEFAULT_KEYS = ("reasoning_effort", "context_window", "max_output_tokens", "request_extra", "service_tier")
 RETRY_BUDGET_S = None
 PROVIDER_SETTINGS = ("model", "api_base", "auth", "api_key_env", "request_extra", "context_window",
                      "max_output_tokens", "model_options", "service_tier")
@@ -236,11 +237,16 @@ def sync_connection(data: dict[str, Any]) -> None:
         profiles[cid]["config"] = {k: data[k] for k in CONNECTION_SETTINGS if k in data}
 
 
-def model_efforts(config: dict[str, Any], model: str | None = None) -> list[str]:
+def model_efforts(config: dict[str, Any], model: str | None = None, *,
+                  advertised: dict[str, Any] | None = None, cache: dict[str, Any] | None = None) -> list[str]:
     """The reasoning efforts to offer for *model* (default: the config's) at the config's service: those the service
     publishes, [] when it cannot be set, and every level but "none" when nothing is known (a gateway, say)."""
     name = str(model if model is not None else config.get("model") or "")
-    cached = modelmetadata.clean_efforts(models_cache().get("efforts"))
+    if advertised is None:
+        advertised = (providercatalog.cached_models(config) or {}).get(name, {})
+    if "efforts" in advertised:
+        return advertised["efforts"]
+    cached = modelmetadata.clean_efforts((models_cache() if cache is None else cache).get("efforts"))
     found = modelmetadata.efforts([cached, modelmetadata.bundled_efforts()], config.get("api_base"), name)
     return list(modelmetadata.DEFAULT_EFFORTS) if found is None else found
 
@@ -255,22 +261,30 @@ def fit_effort(effort: Any, efforts: list[str]) -> Any:
     return min(choices, key=lambda e: (abs(levels.index(e) - at), -levels.index(e)))
 
 
-def model_changes(config: dict[str, Any], model: str) -> dict[str, Any]:
+def model_changes(config: dict[str, Any], model: str, *, advertised: dict[str, Any] | None = None,
+                  cache: dict[str, Any] | None = None) -> dict[str, Any]:
     """Only explicitly configured per-model options override connection defaults. An effort the model does not take
     becomes the nearest one it does."""
     options = config.get("model_options") or {}
+    defaults = config.get("model_defaults") or {}
+    if advertised is None:
+        advertised = (providercatalog.cached_models(config) or {}).get(model, {})
     if not options:
-        window = (config.get("model_defaults") or {}).get("context_window")
-        changed: dict[str, Any] = {"context_window": window or context_window(model)}
+        changed: dict[str, Any] = {"context_window": defaults.get("context_window")}
+        if providercatalog.endpoint(config):
+            changed["max_output_tokens"] = defaults.get("max_output_tokens")
     else:
-        defaults = config.get("model_defaults") or {}
         changed = {k: defaults.get(k) for k in ("context_window", "max_output_tokens", "request_extra", "service_tier")}
         changed["reasoning_effort"] = defaults.get("reasoning_effort", DEFAULT_CONFIG["reasoning_effort"])
         changed.update({k: v for k, v in (options.get(model) or {}).items() if v is not None})
-        if not changed.get("context_window"):
-            changed["context_window"] = context_window(model)
+    changed["catalog_efforts"] = advertised.get("efforts")
+    if not changed.get("context_window"):
+        known = None if cache is None else cache.get("models") or {}
+        changed["context_window"] = advertised.get("context_window") or context_window(model, cache=known)
+    if not changed.get("max_output_tokens") and advertised.get("max_output_tokens"):
+        changed["max_output_tokens"] = advertised["max_output_tokens"]
     effort = changed.get("reasoning_effort", config.get("reasoning_effort"))
-    fitted = fit_effort(effort, model_efforts({**config, **changed}, model))
+    fitted = fit_effort(effort, model_efforts({**config, **changed}, model, advertised=advertised, cache=cache))
     if fitted != effort:
         changed["reasoning_effort"] = fitted
     return changed
@@ -404,7 +418,7 @@ def models_cache() -> dict[str, Any]:
     try:
         data = json.loads((auth.home() / "models.json").read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}
-    except (FileNotFoundError, ValueError):
+    except (OSError, ValueError):
         return {}
 
 
@@ -541,11 +555,9 @@ def new_config(cwd: Path, *, interactive: bool, overrides: dict[str, Any] | None
         config.setdefault("progress_updates", True)
     config["gateway"] = gw
     config["connection_id"] = settings.get("active_connection") or "current"
-    config["model_defaults"] = {k: (overrides or {}).get(k, config.get(k)) for k in
-                                ("reasoning_effort", "context_window", "max_output_tokens",
-                                 "request_extra", "service_tier")}
+    config["model_defaults"] = {k: (overrides or {}).get(k, config.get(k)) for k in MODEL_DEFAULT_KEYS}
     model = str((overrides or {}).get("model") or config.get("model") or "")
-    config.update(model_changes(config, model))
+    config.update(model_changes({**config, **(overrides or {})}, model))
     config.update(overrides or {})
     config.setdefault("context_window", context_window(str(config["model"])) if config.get("model") else None)
     config["reasoning_effort"] = fit_effort(config.get("reasoning_effort"), model_efforts(config))

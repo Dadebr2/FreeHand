@@ -10,7 +10,7 @@ from typing import Any
 import uuid
 import urllib.error
 
-from freehand import session
+from freehand import providercatalog, session
 from freehand.runtime import auth, providers
 from freehand.workbench import WorkbenchError, endpoint, require, validate_advanced
 
@@ -332,13 +332,28 @@ def picker_config(cid: str | None, cwd: Path) -> dict:
     prov = providers.get(config.get("provider") or providers.RESPONSES)
     cfg.update(provider=prov.name, api_base=prov.api_base, api_key_env=None, auth="auto", gateway=None)
     cfg.update(config)
-    cfg["api_key_env"] = providers.key_env(cfg, prov)       # the provider's own key only at the provider's own address
     # A profile without an explicit model runs the provider's default (new_config sets it); current answers it.
     cfg.setdefault("model", session.DEFAULT_MODELS.get(prov.name))
-    gw = config.get("gateway")
-    if gw:
-        cfg.update(session.gateway_route(str(config.get("model") or session.DEFAULT_MODEL), gw))
     cfg["connection_id"] = cid
+    selected = select_model(cfg, cfg.get("model"))
+    if not cfg.get("model_options") and not any(cfg.get(k) is not None for k in session.MODEL_DEFAULT_KEYS):
+        # These limits are inferred from the current model. A second selection must resolve its own limits.
+        for key in ("model_defaults", "context_window", "max_output_tokens"):
+            selected.pop(key, None)
+    return selected
+
+
+def select_model(config: dict, model: str | None, *, advertised: dict | None = None, cache: dict | None = None) -> dict:
+    """Resolve the route first, so model metadata and credentials belong to the destination."""
+    cfg = {**config, "model": model}
+    cfg.setdefault("reasoning_effort", session.DEFAULT_CONFIG["reasoning_effort"])
+    cfg.setdefault("model_defaults", {key: cfg.get(key) for key in session.MODEL_DEFAULT_KEYS})
+    gw = config.get("gateway")
+    if gw and model:
+        cfg.update(session.gateway_route(model, gw))
+    cfg["api_key_env"] = providers.key_env(cfg, providers.get(cfg.get("provider")))
+    if model:
+        cfg.update(session.model_changes(cfg, model, advertised=advertised, cache=cache))
     return cfg
 
 
@@ -353,6 +368,40 @@ def models(request: dict, cwd: Path) -> dict:
     except Exception as exc:
         code, message = discovery_error(exc)
         raise WorkbenchError(message, 502, code="discovery_" + code) from None
+
+
+def model_catalog(config: dict, *, refresh: bool = False) -> dict:
+    """Shared desktop/ACP picker. A successful provider response replaces its previous model list."""
+    current = config.get("model")
+    source = "fallback"
+    rows = None
+    names = saved_models(config)
+    if names is not None:
+        source = "saved"
+        metadata = providercatalog.cached_models(config) or {}
+        rows = {name: metadata.get(name, {"id": name, "name": name}) for name in names}
+    elif providercatalog.endpoint(config):
+        snapshot = providercatalog.discover(config, refresh=refresh)
+        if snapshot is not None:
+            rows, source = snapshot
+    else:
+        from freehand import ui
+        try:
+            names = ui.list_models(config)
+            source = "live"
+        except Exception:  # SDK authentication and transport failures have different exception types.
+            pass
+        if names is not None:
+            rows = {name: {"id": name, "name": name} for name in names}
+    if rows is None:
+        rows = {current: {"id": current, "name": current}} if current else {}
+    result = []
+    cache = session.models_cache()
+    for model, row in rows.items():
+        effective = select_model(config, model, advertised=row, cache=cache)
+        limits = {key: effective[key] for key in session.modelmetadata.LIMITS if effective.get(key)}
+        result.append({**row, **limits, "efforts": session.model_efforts(effective, model, advertised=row, cache=cache)})
+    return {"models": result, "current": current, "source": source}
 
 
 class DiscoveryGuidance(LookupError):

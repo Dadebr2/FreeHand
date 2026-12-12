@@ -20,6 +20,17 @@ from typing import Any, Iterator
 
 IS_WINDOWS = os.name == "nt"
 
+
+def scratch_directory(prefix: str) -> tempfile.TemporaryDirectory:
+    """Windows SMB shares can reject the private ACL used by mkdtemp even when mkdir succeeds."""
+    parent = None
+    if IS_WINDOWS and os.environ.get("LOCALAPPDATA"):
+        candidate = Path(os.environ["LOCALAPPDATA"]) / "Temp"
+        if candidate.is_dir() and str(Path(tempfile.gettempdir()).resolve()).startswith("\\\\"):
+            parent = candidate
+    return tempfile.TemporaryDirectory(prefix=prefix, dir=parent)
+
+
 try:
     import fcntl
 except ImportError:

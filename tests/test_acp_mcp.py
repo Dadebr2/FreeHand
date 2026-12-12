@@ -72,6 +72,10 @@ def remote(directory, name="host", timeout=3):
     return mcp.open_client(name, acp_mcp.servers(session.load_settings(), directory)[name], timeout)
 
 
+requires_client_mcp = pytest.mark.skipif(not acp_mcp.supported(), reason="client MCP needs the Unix socket bridge")
+
+
+@requires_client_mcp
 def test_two_sessions_same_name_http_auth_and_session_ids_are_isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("LITERAL", "must-not-expand")
     one, two = tmp_path / "one", tmp_path / "two"
@@ -104,6 +108,7 @@ def test_two_sessions_same_name_http_auth_and_session_ids_are_isolated(tmp_path,
             stale.tools()
 
 
+@requires_client_mcp
 def test_rebinding_changes_endpoint_and_removed_name_never_falls_back(tmp_path):
     with http_server("old") as (old, _, _, _), http_server("new") as (new, _, _, _):
         b = acp_mcp.Broker(tmp_path, acp_mcp.validate([old], tmp_path))
@@ -123,6 +128,7 @@ def test_rebinding_changes_endpoint_and_removed_name_never_falls_back(tmp_path):
             b.close()
 
 
+@requires_client_mcp
 def test_connection_errors_do_not_echo_host_secrets(tmp_path):
     with http_server("bad", fail=True) as (spec, _, _, secret):
         b = acp_mcp.Broker(tmp_path, acp_mcp.validate([spec], tmp_path))
@@ -134,6 +140,7 @@ def test_connection_errors_do_not_echo_host_secrets(tmp_path):
             b.close()
 
 
+@requires_client_mcp
 def test_cancel_stops_a_blocked_http_request_before_returning(tmp_path):
     with http_server("slow", slow=True) as (spec, _, entered, _):
         b = acp_mcp.Broker(tmp_path, acp_mcp.validate([spec], tmp_path))
@@ -158,6 +165,7 @@ def test_cancel_stops_a_blocked_http_request_before_returning(tmp_path):
             b.close()
 
 
+@requires_client_mcp
 def test_stdio_processes_are_reaped_and_owner_cannot_be_stolen(tmp_path):
     script = tmp_path / "server.py"
     script.write_text('''import json, os, sys
@@ -212,6 +220,7 @@ def test_global_collisions_and_invalid_binding_fail_closed(tmp_path):
         acp_mcp.servers(session.load_settings(), tmp_path)
 
 
+@requires_client_mcp
 def test_missing_binding_fails_closed_and_can_be_reconnected(tmp_path):
     spec = {"name": "host", "command": sys.executable, "args": [], "env": []}
     b = acp_mcp.Broker(tmp_path, acp_mcp.validate([spec], tmp_path))
@@ -239,6 +248,7 @@ def test_multiline_env_is_literal_but_header_injection_is_rejected(tmp_path):
             acp_mcp.validate([spec], tmp_path)
 
 
+@requires_client_mcp
 def test_failed_broker_setup_releases_lease_and_private_socket(tmp_path, monkeypatch):
     roots = []
     original_mkdtemp = acp_mcp.tempfile.mkdtemp

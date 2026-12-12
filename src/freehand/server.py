@@ -239,6 +239,8 @@ class Hub:
     def __init__(self, cwd: Path) -> None:
         self.cwd = cwd.resolve()
         self.token = secrets.token_urlsafe(24)
+        from freehand.skills_center import SkillsCenter
+        self.skills_center = SkillsCenter(auth.home(), reserved=set(PAGE_COMMANDS) | set(usercommands.LOCAL))
         self.tickets: dict[str, tuple[str, float]] = {}
         self.controllers: dict[str, Controller] = {}
         self.lock = threading.Lock()
@@ -935,6 +937,17 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:  # noqa: BLE001  (no key, no network, a service without a model list)
                 code, message = connections.discovery_error(exc)
                 raise ApiError(502, message, code="discovery_" + code) from None
+        elif parts == ["api", "skills-center"]:
+            self.json(self.skills_center(hub))
+        elif parts == ["api", "insights"]:
+            from freehand import insights
+            self.json(insights.dashboard(session.sessions_dir(), days=query.get("days", 7)))
+        elif len(parts) == 4 and parts[:2] == ["api", "sessions"] and parts[3] == "insights":
+            from freehand import insights
+            directory = insights.session_dir(session.sessions_dir(), parts[2])
+            if directory is None:
+                raise ApiError(404, "No such session.")
+            self.json(insights.summarize(directory, edit=query.get("edit")))
         elif parts == ["api", "archived"]:            # a project's archived sessions, which the list leaves out
             project = None if query.get("no_project") == "1" else str(query.get("path") or "")
             self.json({"hits": [hub.row(s) for s in session.all_sessions()
@@ -1138,6 +1151,8 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["api", "trust"]:
             session.set_trust(hub.folder(data.get("cwd")), bool(data.get("trusted")))
             return {"ok": True}
+        if parts == ["api", "skills-center"]:
+            return self.skills_center(hub, data)
         if parts == ["api", "sessions"]:
             return {"id": hub.create(hub.location(data), data.get("worktree")).dir.name}
         if parts == ["api", "projects"]:
@@ -1261,14 +1276,25 @@ class Handler(BaseHTTPRequestHandler):
                 return {"state": c.state()}
             if action == "suggestion":
                 return c.suggest(str(data.get("turn") or ""), cancel=data.get("cancel") is True)
+            if action == "connection":
+                c.switch_connection(data.get("id"), model=data.get("model"))
+                return {"state": c.state()}
             if action == "config":
-                c.configure(str(data.get("key")), data.get("value"))
+                c.configure(str(data.get("key")), data.get("value"), save_default=not data.get("session_only"))
                 return {"state": c.state()}
             if action == "title":
                 session.set_title(c.dir, " ".join(str(data.get("title") or "").split())[:200])
                 c.emit({"type": "title", "title": c.state().get("title") or ""})   # the other tabs
                 return {"state": c.state()}
         raise ApiError(404, "Not found.")
+
+    def skills_center(self, hub, data=None):
+        from freehand.skills_center import SkillsCenterError
+        center = hub.skills_center
+        try:
+            return center.list() if data is None else center.apply(data)
+        except SkillsCenterError as exc:
+            raise ApiError(exc.status, str(exc)) from None
 
 
 def make_server(cwd: Path, port: int = 0) -> tuple[ThreadingHTTPServer, Hub]:
