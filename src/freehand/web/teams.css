@@ -1,0 +1,126 @@
+dialog.fh-teams {
+  width: min(980px, calc(100% - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  box-sizing: border-box;
+  padding: 0;
+  overflow: hidden;
+  background: var(--raised, Canvas);
+  color: var(--ink, CanvasText);
+}
+.fh-teams[open] { display: flex; flex-direction: column; }
+.fh-teams h2, .fh-teams h3, .fh-teams h4 { margin: 0; overflow-wrap: anywhere; }
+.fh-teams h2 { font-size: 24px; line-height: 1.2; }
+.fh-teams h3 { font-size: 18px; }
+.fh-teams h4 { font-size: 14px; }
+.fh-teams p { margin: 0; }
+.fh-teams code { overflow-wrap: anywhere; font: 12px/1.5 var(--mono, monospace); }
+.fh-teams .fh-team-head { padding: 16px 22px 10px; border-bottom: 1px solid var(--hair); display: grid; gap: 7px; }
+.fh-teams .fh-team-head > .fh-team-row { justify-content: space-between; }
+.fh-teams .fh-team-heading small {
+  color: var(--muted); display: block; margin-bottom: 4px; font-weight: 700; letter-spacing: .14em; font-size: 10px;
+}
+.fh-teams .fh-team-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px 22px 22px; }
+.fh-teams .fh-team-live, .fh-teams .fh-team-builder, .fh-teams .fh-team-run,
+.fh-teams .fh-team-console, .fh-teams form, .fh-teams fieldset, .fh-teams .fh-team-members {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.fh-teams fieldset { border: 0; margin: 0; padding: 0; }
+.fh-teams fieldset:disabled { opacity: .65; }
+.fh-teams .fh-team-row, .fh-teams .fh-team-actions, .fh-teams .fh-team-nav,
+.fh-teams .fh-team-progress, .fh-teams .fh-team-run-head, .fh-teams .fh-team-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.fh-teams .fh-team-row { align-items: end; }
+.fh-teams .fh-team-row > .fh-team-field { flex: 1 1 9rem; }
+.fh-teams .fh-team-field { display: grid; min-width: 0; gap: 4px; }
+.fh-teams .fh-team-field span { font-size: 12px; font-weight: 600; }
+.fh-teams .fh-team-field :is(input, select, textarea) {
+  width: 100%; min-width: 0; min-height: 34px; box-sizing: border-box;
+  margin: 0; padding: 6px 8px; background-color: var(--bg, Canvas); color: var(--ink, CanvasText);
+  border: 1px solid var(--hair); border-radius: 8px;
+}
+.fh-teams .fh-team-field select { padding-right: 28px; }
+.fh-teams .fh-team-field textarea { resize: vertical; }
+.fh-teams .fh-team-check { display: flex; align-items: start; gap: 8px; min-width: 0; font-size: 13px; }
+.fh-teams .fh-team-check input { flex: none; margin: 3px 0 0; accent-color: var(--link, #007387); }
+.fh-teams button {
+  min-height: 34px; padding: 5px 10px; background: var(--raised, Canvas);
+  border: 1px solid var(--hair); border-radius: 8px; overflow-wrap: anywhere;
+}
+.fh-teams button:not(:disabled):hover { background: var(--hover); }
+.fh-teams .fh-team-nav button[aria-pressed="true"], .fh-teams button.fh-team-primary {
+  background: var(--ink, CanvasText); border-color: var(--ink, CanvasText); color: var(--bg, Canvas);
+}
+.fh-teams button.fh-team-primary:not(:disabled):hover { opacity: .86; background: var(--ink, CanvasText); }
+.fh-teams .fh-team-nav button[aria-pressed="true"]:hover { background: var(--ink, CanvasText); }
+.fh-teams :is(button, select, input, textarea, summary):focus-visible {
+  outline: 2px solid var(--link, Highlight); outline-offset: 2px;
+}
+.fh-teams .fh-team-danger, .fh-teams .fh-team-problem, .fh-teams .fh-team-notice[role="alert"] {
+  color: var(--red, var(--ink));
+}
+.fh-teams .fh-team-notice { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.fh-teams .fh-team-notice:empty { height: 0; margin-bottom: -7px; overflow: hidden; }
+.fh-teams .fh-team-empty { padding-block: 12px; }
+.fh-teams .fh-team-run { border-top: 1px solid var(--hair); padding-top: 14px; }
+.fh-teams .fh-team-run-head { justify-content: space-between; }
+.fh-teams .fh-team-progress { color: var(--muted); font-size: 12px; }
+.fh-teams .fh-team-progress progress { flex: 1; min-width: 70px; height: 8px; accent-color: var(--link, Highlight); }
+.fh-teams .fh-team-console, .fh-teams .fh-team-worker, .fh-teams .fh-team-fold, .fh-teams .fh-team-role {
+  min-width: 0; padding: 12px; border-radius: 10px; border: 1px solid var(--hair); background: var(--bg, Canvas);
+}
+.fh-teams .fh-team-console, .fh-teams .fh-team-role { background: var(--raised, Canvas); }
+.fh-teams .fh-team-console > .fh-team-field { max-width: 25rem; }
+.fh-teams .fh-team-badge {
+  background: var(--hover); border: 1px solid var(--hair); border-radius: 999px;
+  color: var(--muted); font-size: 11px; font-weight: 650; padding: 2px 8px;
+}
+.fh-teams .fh-team-badge:is([data-state="running"], [data-state="planning"], [data-state="reviewing"],
+  [data-state="synthesizing"], [data-state="completed"]) {
+  color: var(--link, CanvasText);
+  background: color-mix(in srgb, var(--link, Highlight) 8%, var(--bg, Canvas));
+}
+.fh-teams .fh-team-badge:is([data-state="failed"], [data-state="timed_out"], [data-state="interrupted"]) {
+  color: var(--red, var(--ink));
+}
+.fh-teams .fh-team-metrics { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; font-variant-numeric: tabular-nums; }
+.fh-teams .fh-team-stat { min-width: 76px; padding: 4px 7px; border-radius: 6px; background: var(--hover); }
+.fh-teams .fh-team-stat dt { color: var(--muted); font-size: 11px; }
+.fh-teams .fh-team-stat dd { margin: 0; font-size: 13px; font-weight: 600; }
+.fh-teams .fh-team-worker-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.fh-teams .fh-team-unit-head {
+  display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; max-width: 100%; overflow-wrap: anywhere;
+}
+.fh-teams .fh-team-unit-body { display: grid; gap: 9px; margin-top: 8px; }
+.fh-teams .fh-team-spec { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 8px; }
+.fh-teams p.fh-team-task { color: var(--ink); }
+.fh-teams .fh-team-path { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 12px; }
+.fh-teams .fh-team-path small { color: var(--muted); }
+.fh-teams .fh-team-fold > summary { cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
+.fh-teams .fh-team-fold[open] > summary { margin-bottom: 10px; }
+.fh-teams .fh-team-worker > .fh-team-fold { margin-top: 10px; }
+.fh-teams .fh-team-text {
+  max-height: 340px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0;
+  padding: 8px; border-radius: 6px; background: var(--hover); font: inherit; font-size: 13px;
+}
+.fh-teams .fh-team-messages { padding-inline-start: 20px; margin: 0; }
+.fh-teams .fh-team-messages li + li { margin-top: 8px; }
+.fh-teams .fh-team-catalog { display: grid; justify-items: start; gap: 6px; }
+.fh-teams .fh-team-role legend { padding: 0 5px; font-weight: 650; }
+.fh-teams .fh-team-role > button, .fh-teams .fh-team-builder fieldset > button { justify-self: start; }
+.fh-teams .fh-team-chips:empty { display: none; }
+.fh-teams .fh-team-chips button { border-radius: 999px; font-size: 12px; }
+/* display declarations above must not override the native hidden attribute. */
+.fh-teams [hidden] { display: none !important; }
+@media (max-width: 620px) {
+  dialog.fh-teams { width: calc(100% - 16px); max-height: calc(100dvh - 16px); }
+  .fh-teams .fh-team-head, .fh-teams .fh-team-scroll { padding-inline: 12px; }
+  .fh-teams .fh-team-worker-grid { grid-template-columns: minmax(0, 1fr); }
+}

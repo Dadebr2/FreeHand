@@ -230,6 +230,7 @@ class Controller:
         self.journal_size = self._journal_size()          # how much of the journal this process has accounted for
         self.closed = False
         self.jobs = jobs.JobManager()
+        self.supervisor = None
         self.cancel_swarm: Callable[[], bool] | None = None
         self.mcp_names: list[str] | None = None
         self.mcp_refresh: str | None = None
@@ -667,7 +668,7 @@ class Controller:
         command = localcommands.parse(text)
         if command:
             try:
-                if command[0] == "swarm" and command[1] not in ("status", ""):
+                if command[0] == "swarm" and localcommands.foreground_swarm(command[1]):
                     result = self.swarm_turn(text, command[1])
                 else:
                     result = localcommands.run(self, *command)
@@ -859,12 +860,16 @@ class Controller:
             snap.wait()
 
     def background_busy(self) -> bool:
+        if self.supervisor is not None and self.supervisor.busy():
+            return True
         return any(job["state"] in ("starting", "running", "stopping") for job in self.jobs.status())
 
     def close_background(self, timeout=3) -> None:
         with self.lock:
             self.closed = True
         self.jobs.close(timeout)
+        if self.supervisor is not None:
+            self.supervisor.close(timeout_s=timeout)
 
     def idle(self) -> None:
         if self.busy or self.background_busy():

@@ -3450,6 +3450,7 @@ let sessionLoad = 0;
 let sessionReady = null;
 
 function stopListening() {
+  window.FreehandTeams?.close();
   sessionLoad += 1;                                  // even two loads of the same session can finish out of order
   clearTimeout(view.assetTimer);
   view.assetTimer = null;
@@ -4263,7 +4264,12 @@ async function runJobs(text = '/jobs') {
   }
 }
 
+async function openTeams() {
+  if (await ensureSession()) window.FreehandTeams.open(view.session, api);
+}
+
 const COMMANDS = [
+  ["/teams", "monitor workers and manage teams", guard(openTeams)],
   ["/jobs", "manage this session's background commands", guard(runJobs)],
   ["/new", "start a new session in this folder", () => clearSession()],
   ["/model", "switch the model", () => pickModelAndEffort()],
@@ -6190,6 +6196,7 @@ $("more").addEventListener("click", () => {
     : "";
   popMenu($("more"), sessionMenu(view.session, st.title, st, $("more"), [
     ...(used || st.cost ? [[used, st.cost].filter(Boolean).join(" · ")] : []),
+    [document.documentElement.lang.startsWith("pt") ? "Equipes" : "Teams", guard(openTeams)],
     ["Undo those changes", () => undo()],
     ["Go back to an earlier message", () => pickRewind()],
     ["Look inside the model's context", () => showContext()],

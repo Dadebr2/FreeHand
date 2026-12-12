@@ -14,7 +14,27 @@ def parse(text):
     return None
 
 
+def foreground_swarm(args):
+    from freehand import teams
+    return bool(args) and not teams.is_control(args)
+
+
 def run(ctl, name, args):
+    if name == "team" or (name == "swarm" and args and not foreground_swarm(args)):
+        from freehand import teams
+        state = ctl.dir / ".state"
+        background = name != "swarm" or args != "status"
+        if not background:
+            sync = state / "swarm.json"
+            last = sync.stat().st_mtime_ns if sync.exists() else -1
+            background = any(p.stat().st_mtime_ns > last for p in (state / "teams").glob("job-*.json"))
+        if background:
+            try:
+                return teams.command(ctl, name, args)
+            except KeyError:
+                raise ValueError("Unknown job, team or worker.") from None
+            except RuntimeError as exc:
+                raise ValueError(str(exc)) from None
     if name in ("budget", "compact", "doctor"):
         from freehand import context_report
         if name == "budget":

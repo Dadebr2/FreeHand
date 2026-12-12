@@ -12,8 +12,11 @@ import threading
 from typing import Any, Mapping
 from uuid import uuid4
 
+from freehand import swarm_supervisor
 from freehand.runtime import catalogprovider, osutil, providers
 from freehand.runtime.agent import Agent, Cancelled
+
+SwarmSupervisor = swarm_supervisor.SwarmSupervisor
 
 TERMINAL_STATES = frozenset({"completed", "partial", "failed", "cancelled", "timed_out"})
 MAX_WORKERS = 4
@@ -33,7 +36,8 @@ _PLANNER = (
     "that need no other worker's output. Assign disjoint files for edits. You have no tools. "
     "Workspace access for workers is specified in the input. "
     "Each worker receives the full goal. Refer to its commands by label instead of repeating them. "
-    f"Return only a JSON array of the requested number of distinct task strings of at most {MAX_TASK_CHARS} characters each."
+    f"Return only a JSON array of the requested number of distinct tasks, each a string of at most {MAX_TASK_CHARS} "
+    "characters."
 )
 _WORKER = (
     "Complete only your assigned part of the goal using the supplied context. You have no tools or filesystem "
@@ -421,3 +425,139 @@ class SwarmManager:
 
 def _error(exc: Exception) -> str:
     return str(exc) if isinstance(exc, _SwarmError) else "The swarm model request failed."
+
+
+def _supervised_tools(parent, provider):
+    original = parent.cfg.get("provider") or providers.RESPONSES
+    restricted = parent.cfg.get("request_extra")
+    if original != providers.CHAT and isinstance(restricted, dict) and restricted.keys() & {"tools", "tool_choice"}:
+        return []
+    base_names = {tool["name"] for tool in _worker_tools(parent, original)}
+    return [tool for tool in _worker_tools(parent, provider) if tool["name"] == "bash" and "bash" in base_names]
+
+
+class _SupervisedModel:
+    """Use the same native transport without writing a model transcript to the parent session."""
+
+    _no_stream_options = False
+
+    def save_transcript(self):
+        pass
+
+    def save_meta(self):
+        pass
+
+    def _check_cancel(self):
+        super()._check_cancel()
+        self.attempt.check()
+
+    def call_model(self):
+        with self.attempt.admit_model(self):
+            result = super().call_model()
+            self.attempt.record_model(self.meta, bool(result.get("usage")))
+            return result
+
+
+class _SupervisedTextAgent(_SupervisedModel, _RequestAgent):
+    pass
+
+
+class _SupervisedShellAgent(_SupervisedModel, _WorkerAgent):
+    def __init__(self, root, run, grant, tools, attempt, cwd):
+        super().__init__(root, run, grant.parent, tools)
+        self.attempt = attempt
+        self.shell_grant = grant
+        self.shell_cwd = cwd
+        self.pre_bash_hook = self._authorize_shell
+
+    def _check_cancel(self):
+        super()._check_cancel()
+        grant = self.shell_grant
+        if (grant.parent.tools_gate is not grant.gate or grant.parent.pre_bash_hook is not grant.pre_hook
+                or grant.parent.post_bash_hook is not grant.post_hook):
+            raise Cancelled()
+
+    def _authorize_shell(self, command):
+        self._check_cancel()
+        grant = self.shell_grant
+        grant.check()
+        if not _supervised_tools(grant.parent, self.cfg["provider"]):
+            return "The parent policy revoked bash."
+        denial = grant.pre_hook(command) if grant.pre_hook else None
+        if denial:
+            return "The parent policy denied this command."
+        denial = grant.authorize(self.attempt.unit, self.shell_cwd, command)
+        if denial is not None:
+            return "The swarm workspace policy denied this command."
+        grant.check()
+        self.attempt.begin_shell()
+        return None
+
+    def tool_bash(self, args, k):
+        self.shell_grant.check()
+        # Do not create a replacement directory if this checkout was moved after preparation.
+        if not self.shell_cwd.is_dir() or self.shell_cwd.resolve() != self.shell_cwd:
+            raise _SwarmError("The worker checkout changed on disk; inspect it before continuing.")
+        return super().tool_bash(args, k)
+
+
+def _supervised_config(model, timeout):
+    if not isinstance(model, Mapping) or not isinstance(model.get("model"), str) or not model["model"].strip():
+        raise ValueError("Swarm needs a trusted FreeHand model configuration.")
+    cfg = deepcopy({key: model[key] for key in (*_MODEL_FIELDS, "pricing_per_token") if key in model})
+    provider = cfg.get("provider") or providers.RESPONSES
+    if not isinstance(provider, str) or provider not in providers.PROVIDERS:
+        raise ValueError("Swarm requires a native FreeHand provider.")
+    cap = model.get("max_output_tokens")
+    cap = min(cap, MAX_OUTPUT_TOKENS) if type(cap) is int and cap > 0 else MAX_OUTPUT_TOKENS
+    cfg.update(provider=provider, max_output_tokens=None if provider == providers.COPILOT else cap,
+               stream_idle_timeout_ms=min(30_000, max(1, int(timeout * 1000))),
+               request_max_retries=0, stream_max_retries=0, unbounded_connection_retries=False,
+               status_line=False, compaction={"enabled": False}, progress_updates=False, max_turns=MAX_WORKER_TURNS)
+    return cfg
+
+
+def _supervised_request(attempt, cfg, system, data, *, shell=None, cwd=None, tools_gate=None):
+    run = _Run(attempt.job_id)
+    if tools_gate is not None:
+        run.tool_gate = tools_gate
+    with osutil.scratch_directory("freehand-swarm-") as temp:
+        root = Path(temp) / "request"
+        if shell is None:
+            agent = _SupervisedTextAgent(root, run)
+        else:
+            shell.check()
+            tools = _supervised_tools(shell.parent, cfg["provider"])
+            if not tools:
+                raise _SwarmError("The active parent policy does not allow bash for this worker.")
+            agent = _SupervisedShellAgent(root, run, shell, tools, attempt, cwd)
+        agent.attempt = attempt
+        agent.provider = catalogprovider.get(cfg["provider"])
+        agent.cfg.update(deepcopy(cfg), workdir=str(cwd) if shell else temp,
+                         api_base=cfg.get("api_base") or agent.provider.api_base)
+        agent.prompt = system
+        agent.items = [agent.provider.user([{"type": "input_text", "text": json.dumps(data, ensure_ascii=False)}])]
+        try:
+            attempt.attach(agent)
+            agent._check_cancel()
+            if shell is not None:
+                status, answer = agent.run_turn()
+                if agent.tool_failed or status != "done":
+                    raise _SwarmError("The worker hit a tool or turn limit; workspace changes may be incomplete.")
+            else:
+                response = agent.call_model()
+                _, calls, answer = agent.provider.digest(response, False)
+                if calls or response.get("status") != "completed":
+                    raise _SwarmError("The model did not return complete text. No tools were run.")
+            agent._check_cancel()
+            if not isinstance(answer, str) or not answer.strip() or len(answer) > MAX_RESULT_CHARS:
+                raise _SwarmError("The swarm response was empty or exceeded the text limit.")
+            try:
+                answer.encode("utf-8")
+            except UnicodeEncodeError:
+                raise _SwarmError("The swarm response contained invalid UTF-8 text.") from None
+            return answer.strip()
+        finally:
+            close = getattr(agent.provider, "close", None)
+            if close is not None:
+                close()

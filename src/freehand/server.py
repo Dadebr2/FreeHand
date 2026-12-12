@@ -71,7 +71,7 @@ FILES_MAX = 20000              # files looked through for an @ mention
 MAX_LISTED = 60                                   # projects in the sidebar, and sessions sent for each, at first
 PICTURE = re.compile(r"\d{4}\.(png|jpg|gif|webp)")    # an image kept with a session (export.store_image)
 # the page's own slash commands: a command file or skill of the same name does not take their place
-PAGE_COMMANDS = ("jobs", "new", "model", "effort", "diff", "undo", "rewind", "context", "rename", "export", "copy", "mcp",
+PAGE_COMMANDS = ("teams", "jobs", "new", "model", "effort", "diff", "undo", "rewind", "context", "rename", "export", "copy", "mcp",
                  "skills", "login", "settings", "help", "pin", "archive")
 SETTINGS = {"show_thinking": (None, "titles", "full", "off"), "web_theme": (None, "system", "light", "dark"),
             "notify": (None, "bell", "system", "off"), "progress_updates": (None, False, True),
@@ -1218,6 +1218,14 @@ class Handler(BaseHTTPRequestHandler):
                 url = hub.html_previews.url(path) if action == "browser" and path.suffix.lower() in HTML_FILES else ""
                 linked_file_action(path, action, browser_url=url, editor=str(data.get("editor", "code")))
                 return {"ok": True}
+            if action == "teams":
+                from freehand import teams
+                try:
+                    return teams.handle(c, data)
+                except (ValueError, RuntimeError) as exc:
+                    raise ApiError(400, str(exc)) from None
+                except (TypeError, KeyError):
+                    raise ApiError(400, "Invalid job, team or worker.") from None
             if action == "jobs":
                 args = data.get("args", "")
                 if not isinstance(args, str):
