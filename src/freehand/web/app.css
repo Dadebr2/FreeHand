@@ -1333,6 +1333,7 @@ dialog.settings div.tools:empty { display: none; }
 
 /* a field as a row: what it is on the left, the box on the right; a large text below its name */
 dialog.settings .wb-field { flex-direction: row; justify-content: space-between; }
+dialog.settings .wb-field > input[type="checkbox"] { width: 18px; height: 18px; flex: none; cursor: pointer; }
 dialog.settings .wb-field > span { flex: 1; min-width: 0; font-size: 14px; color: var(--ink); font-weight: 500; }
 dialog.settings .wb-field > span small { display: block; margin-top: 3px; font-size: 13px; line-height: 1.5;
   color: var(--muted); font-weight: 400; }

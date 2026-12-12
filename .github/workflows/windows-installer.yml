@@ -45,7 +45,7 @@ jobs:
             tests/test_model_discovery.py tests/test_model_efforts.py tests/test_saved_model_lists.py `
             tests/test_acp.py tests/test_memory.py tests/test_skills_center.py tests/test_usercommands.py `
             tests/test_insights.py tests/test_swarm.py tests/test_windows_installer_workflow.py `
-            tests/desktop_migrate_t3_test.py tests/test_server.py
+            tests/desktop_migrate_t3_test.py tests/test_server.py tests/test_session_listing.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           uv run --no-sync pytest -q tests/test_context_report.py tests/test_privacy.py tests/test_command_startup.py `
             tests/test_jobs.py tests/test_restore.py tests/test_local_actions.py `

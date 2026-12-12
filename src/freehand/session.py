@@ -603,6 +603,17 @@ def project_path(info: dict[str, Any]) -> str | None:
 
 
 def info(d: Path) -> dict[str, Any]:
+    """A Windows atomic replacement can briefly deny the sidebar access to its new snapshot."""
+    if osutil.IS_WINDOWS:
+        for delay in (0.01, 0.02, 0.04, 0.08):
+            try:
+                return _session_info(d)
+            except PermissionError:
+                time.sleep(delay)
+    return _session_info(d)
+
+
+def _session_info(d: Path) -> dict[str, Any]:
     try:
         data = json.loads((d / "session.json").read_text(encoding="utf-8"))
     except (FileNotFoundError, ValueError):
