@@ -1,12 +1,13 @@
 """Network snapshot regression tests. Use temporary work trees, never a real network share."""
 import os
 import tempfile
+import threading
 from pathlib import Path
 
 import pytest
 
 from freehand import network_snapshots as network
-from freehand.snapshots import MAX_FILE_BYTES, SnapshotConflict, Snapshots, SnapshotError
+from freehand.snapshots import MAX_FILE_BYTES, SnapshotCancelled, SnapshotConflict, Snapshots, SnapshotError
 
 
 @pytest.fixture
@@ -143,6 +144,119 @@ def test_preview_never_waits_for_network_capture(repo):
     pending = threading.Event()
     session = SimpleNamespace(snaps=repo, _last_snap=pending)
     assert Controller.changes(session) == {"pending": True, "files": [], "label": "", "patch": ""}
+
+
+@pytest.mark.parametrize("phase", ["scan", "read"])
+def test_cancel_releases_capture_while_worker_is_in_io(repo, monkeypatch, phase):
+    entered, release = threading.Event(), threading.Event()
+    target = repo.workdir / "file"
+    target.write_text("before")
+    first = repo.checkpoint("first")
+    target.write_text("after")
+    original_scan = network.os.scandir
+    original_read = network._read
+
+    def stall():
+        entered.set()
+        assert release.wait(15)
+
+    def scan(path):
+        if Path(path) == repo.workdir:
+            stall()
+        return original_scan(path)
+
+    def read(*args):
+        stall()
+        return original_read(*args)
+
+    captured = []
+    with monkeypatch.context() as m:
+        if phase == "scan":
+            m.setattr(network.os, "scandir", scan)
+        else:
+            m.setattr(network, "_read", read)
+        done = repo.checkpoint_async("interrupted", captured.append)
+        try:
+            assert entered.wait(10)
+            repo.cancel_capture()
+            assert done.wait(3)
+            assert captured == [None]
+            assert [row["commit"] for row in repo.entries()] == [first]
+            assert repo.disabled is None
+        finally:
+            release.set()
+    assert repo.checkpoint("retry")
+
+
+@pytest.mark.parametrize("queue", ["external", "session", "repository"])
+def test_cancel_releases_queued_captures(repo, queue):
+    from contextlib import nullcontext
+
+    external = threading.Lock() if queue == "external" else None
+    if queue == "repository":
+        held = network.osutil.file_lock(repo.git_dir / "freehand.lock", dir_mode=0o777)
+    else:
+        held = external or (repo.lock if queue == "session" else nullcontext())
+    captured = []
+    with held:
+        first = repo.checkpoint_async("queued first", captured.append, external)
+        second = repo.checkpoint_async("queued second", captured.append, external)
+        repo.cancel_capture()
+        assert first.wait(3) and second.wait(3)
+        assert captured == [None, None]
+        assert repo.entries() == []
+
+
+@pytest.mark.parametrize("command", ["--git-common-dir", "check-ignore", "fast-import"])
+def test_cancel_reaches_auxiliary_git(repo, monkeypatch, command):
+    (repo.workdir / "file").write_text("new")
+    run_git = network.run_git
+    entered = threading.Event()
+
+    def intercept(args, **kwargs):
+        if command in args:
+            entered.set()
+            cancelled = kwargs["cancelled"]
+            assert cancelled is not None and cancelled.wait(10)
+        return run_git(args, **kwargs)
+
+    monkeypatch.setattr(network, "run_git", intercept)
+    captured = []
+    done = repo.checkpoint_async("interrupted", captured.append)
+    assert entered.wait(15)
+    repo.cancel_capture()
+    assert done.wait(4)
+    assert captured == [None]
+    assert repo.entries() == []
+    assert repo.disabled is None
+
+
+def test_cancel_finalization_keeps_session_index(repo, monkeypatch):
+    target = repo.workdir / "file"
+    target.write_text("before")
+    first = repo.checkpoint("first")
+    target.write_text("after")
+    original = repo.index.read_bytes()
+    fsync = network.os.fsync
+
+    def cancel_during_save(fd):
+        fsync(fd)
+        repo.cancel_capture()
+
+    with pytest.raises(SnapshotCancelled), repo.capture():
+        found = repo.diff(first, max_chars=0)
+        with monkeypatch.context() as m:
+            m.setattr(network.os, "fsync", cancel_during_save)
+            repo.finish(first, found["to"])
+    assert repo.index.read_bytes() == original
+
+    cancelled = threading.Event()
+    cancelled.set()
+    with pytest.raises(SnapshotCancelled), repo.capture(cancelled):
+        pytest.fail("entered finalization after cancellation")
+    with repo.capture():
+        repo.finish(first, found["to"])
+    assert repo.entries()[0]["end"] == found["to"]
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows Git launcher")

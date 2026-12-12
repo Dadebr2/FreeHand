@@ -759,8 +759,15 @@ class Controller:
             return False
         finally:
             self.agent.tools_gate = None
-        ready.wait()
-        self.report_changes(snap.get("commit"))
+        while not ready.wait(0.1):
+            if self.stopping and self.snaps.network:
+                self.snaps.cancel_capture()
+                self.emit({"type": "turn_end", "status": "interrupted", "summary": ""})
+                return False
+        self.report_changes(snap.get("commit"), text_only=self._turn_tools == 0)
+        if self.stopping and self.snaps.network:
+            self.emit({"type": "turn_end", "status": "interrupted", "summary": ""})
+            return False
         elapsed_s = round(time.time() - t0, 1)
         self.emit({"type": "turn_end", "status": status, "summary": summary if status != "replied" else "",
                    "elapsed_s": elapsed_s})
@@ -779,6 +786,8 @@ class Controller:
                                    + [{"items": at, "commit": commit, "text": asked[:4000], "time": sent}])
 
         self._last_snap = self.snaps.checkpoint_async(asked.splitlines()[0][:80], record)
+        if self.stopping and self.snaps.network:
+            self.snaps.cancel_capture()
         return self._last_snap
 
     def exclusive_command(self, name, args):
@@ -847,15 +856,23 @@ class Controller:
                                       "elapsed_s": round(time.time() - sent, 1)}, cwd=self.cwd, blocking=False)
         return result
 
-    def report_changes(self, commit: str | None) -> None:
+    def report_changes(self, commit: str | None, *, text_only: bool = False) -> None:
         """After a turn: which files it changed, kept in the journal so the conversation shows it again later."""
         if not commit or self.snaps.disabled:
             if self.snaps.network and self.snaps.disabled:
                 self.emit({"type": "snapshot_warning", "message": "Network checkpoint unavailable for this turn."})
             return
         try:
-            found = self.snaps.diff(commit, max_chars=0)
-            self.snaps.finish(commit, found["to"])
+            with self.snaps.capture():
+                if self.snaps.network and self.stopping:
+                    self.emit({"type": "snapshot_warning", "message": "Network checkpoint interrupted."})
+                    return
+                if text_only and self.snaps.network:
+                    # No tool ran. Do not attribute concurrent external edits to this answer.
+                    self.snaps.finish(commit, commit)
+                    return
+                found = self.snaps.diff(commit, max_chars=0)
+                self.snaps.finish(commit, found["to"])
         except SnapshotError:
             if self.snaps.network:
                 self.emit({"type": "snapshot_warning", "message": "Network checkpoint incomplete. Undo unavailable."})
@@ -895,10 +912,10 @@ class Controller:
             self.stopping = True
         if first:
             self.emit({"type": "stopping"})
-        snapshot = self._last_snap
+        with self.lock:
+            if self.stopping and self.snaps.network:
+                self.snaps.cancel_capture()
         self.agent.cancel()
-        if snapshot is not None and snapshot is self._last_snap and not snapshot.is_set():
-            self.snaps.cancel_capture()
         cancel_swarm = self.cancel_swarm
         if cancel_swarm is not None:
             cancel_swarm()

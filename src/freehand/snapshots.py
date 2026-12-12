@@ -47,6 +47,27 @@ class SnapshotTimeout(SnapshotError):
     pass
 
 
+class SnapshotCancelled(SnapshotError):
+    pass
+
+
+@contextlib.contextmanager
+def _capture_lock(lock):
+    signal = network_snapshots.capture_signal.get()
+    if signal is None:
+        with lock:
+            yield
+        return
+    network_snapshots.check_cancelled()
+    while not lock.acquire(timeout=network_snapshots.POLL_S):
+        network_snapshots.check_cancelled()
+    try:
+        network_snapshots.check_cancelled()
+        yield
+    finally:
+        lock.release()
+
+
 class SnapshotConflict(SnapshotError):
     """Someone changed the same lines a turn changed. Nothing was restored; force=True overwrites *paths*."""
 
@@ -72,10 +93,16 @@ def ignores_case(folder: Path) -> bool:
     """Whether names in *folder* ignore case, as on a Windows drive in WSL. An entry with a letter in its name tells
     (the same file under the name with its case swapped); the folder's own name speaks for its parent, as a fallback."""
     try:
-        entries = list(itertools.islice(folder.iterdir(), 200))
+        entries = []
+        for entry in itertools.islice(folder.iterdir(), 200):
+            network_snapshots.check_cancelled()
+            entries.append(entry)
+    except network_snapshots.Cancelled:
+        raise
     except OSError:
         return False
     for path in [*entries, folder]:
+        network_snapshots.check_cancelled()
         swapped = path.name.swapcase()
         if swapped == path.name:
             continue
@@ -98,7 +125,8 @@ class Snapshots:
         self.index = session_dir / "snapshots.json"
         self.workdir = workdir
         self.network = network_snapshots.remote(workdir)
-        self._capture = threading.local()
+        self._capture_lock = threading.Lock()
+        self._pending_captures: list[threading.Event] = []
         self.unavailable: tuple[str, ...] = ()
         self.disabled: str | None = None
         self._permanent_disabled = False
@@ -124,7 +152,8 @@ class Snapshots:
     def _locked(self) -> Any:
         """One git at a time in the repository: across threads (the lock) and across processes (a file lock, as the
         terminal and the browser may work in the same folder at once)."""
-        with self.lock:
+        signal = network_snapshots.capture_signal.get()
+        with _capture_lock(self.lock), contextlib.ExitStack() as stack:
             if self._held:
                 self._held += 1
                 try:
@@ -132,36 +161,53 @@ class Snapshots:
                 finally:
                     self._held -= 1
                 return
-            with osutil.file_lock(self.git_dir / "freehand.lock", exclusive=True, blocking=True, dir_mode=0o777):
-                self._held = 1
-                self._flocked = True
+            while True:
+                network_snapshots.check_cancelled()
                 try:
-                    self._clear_stale_index_lock()
-                    yield
-                finally:
-                    self._held = 0
-                    self._flocked = False
+                    stack.enter_context(osutil.file_lock(self.git_dir / "freehand.lock", exclusive=True,
+                                                         blocking=signal is None, dir_mode=0o777))
+                    break
+                except BlockingIOError:
+                    if signal is None:
+                        raise
+                    signal.wait(network_snapshots.POLL_S)
+            network_snapshots.check_cancelled()
+            self._held = 1
+            self._flocked = True
+            try:
+                self._clear_stale_index_lock()
+                yield
+            finally:
+                self._held = 0
+                self._flocked = False
+
+    def _run_git(self, cmd, *, cwd, env):
+        signal = network_snapshots.capture_signal.get()
+        if signal is not None or (self.network and os.name == "nt"):
+            return network_snapshots.run_git(cmd, cwd=cwd, env=env, timeout=TIMEOUT_S, cancelled=signal)
+        return subprocess.run(cmd, cwd=cwd, capture_output=True, encoding="utf-8",
+                              errors="replace", timeout=TIMEOUT_S, env=env)
 
     def _git(self, *args: str, check: bool = True) -> str:
+        network_snapshots.check_cancelled()
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         # The repository sits on FREEHAND_HOME's file system. Where the work tree's ignores case and that one does
         # not (a Windows drive in WSL), git must compare names as the work tree does: otherwise a case-only rename
         # looks like a new file beside the old one, and undo deletes the only copy. Given on every call, so
         # repositories made before this are covered too.
         if self._ignore_case is None:
-            self._ignore_case = ignores_case(self.workdir)
+            self._ignore_case = network_snapshots.read_call(ignores_case, self.workdir)
         case = ["-c", "core.ignorecase=true"] if self._ignore_case else []
         if self.network and args[0] == "checkout" and (self.git_dir / "network-index.json").exists():
             case += ["-c", "core.autocrlf=false"]
         with self._locked():
             try:
                 cmd = [*GIT, *case, f"--git-dir={self.git_dir}", f"--work-tree={self.workdir}", *IDENTITY, *args]
-                if self.network and os.name == "nt":
-                    out = network_snapshots.run_git(cmd, cwd=self.workdir, env=env, timeout=TIMEOUT_S,
-                                                    cancelled=getattr(self._capture, "cancelled", None))
-                else:
-                    out = subprocess.run(cmd, cwd=self.workdir, capture_output=True, encoding="utf-8",
-                                         errors="replace", timeout=TIMEOUT_S, env=env)
+                out = self._run_git(cmd, cwd=self.workdir, env=env)
+            except network_snapshots.Cancelled:
+                if self._flocked:
+                    self._clear_stale_index_lock()
+                raise
             except FileNotFoundError:
                 self._permanent_disabled = True
                 raise SnapshotError("git is not installed") from None
@@ -175,7 +221,7 @@ class Snapshots:
 
     def entries(self, *, strict: bool = False) -> list[dict[str, Any]]:
         try:
-            rows = json.loads(self.index.read_text(encoding="utf-8"))
+            rows = json.loads(network_snapshots.read_call(self.index.read_text, encoding="utf-8"))
             if not isinstance(rows, list) or not all(
                 isinstance(row, dict) and _object_id(row.get("commit"))
                 and (not row.get("end") or _object_id(row["end"])) for row in rows
@@ -184,6 +230,8 @@ class Snapshots:
             return rows
         except FileNotFoundError:
             return []
+        except network_snapshots.Cancelled:
+            raise
         except (OSError, ValueError):
             if strict:
                 raise SnapshotError("Cannot read the checkpoint index; it was kept for recovery.") from None
@@ -192,7 +240,7 @@ class Snapshots:
     def _save(self, entries: list[dict[str, Any]]) -> None:
         with self._locked():
             self.entries(strict=True)
-            osutil.atomic_write_text(self.index, json.dumps(entries, indent=1) + "\n", fsync=True)
+            network_snapshots.write_text(self.index, json.dumps(entries, indent=1) + "\n", fsync=True)
 
     def drop(self, commit: str) -> None:
         """Remove only this entry, preserving checkpoints added by other processes."""
@@ -208,7 +256,9 @@ class Snapshots:
             if self.network:
                 try:
                     result = network_snapshots.commit(self, message, ALWAYS_LEFT_OUT, MAX_FILE_BYTES, _literal,
-                                                      SnapshotError, recheck)
+                                                      SnapshotError, recheck, GIT[0])
+                except network_snapshots.Cancelled:
+                    raise
                 except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
                     raise SnapshotError(f"Could not capture the network folder ({type(exc).__name__}).") from exc
                 if result:
@@ -221,6 +271,7 @@ class Snapshots:
             return self._git("rev-parse", "HEAD").strip()
 
     def _initialize(self) -> None:
+        network_snapshots.check_cancelled()
         if not ((self.git_dir / "HEAD").exists() and (self.git_dir / "workdir").exists()):
             if (self.index.parent / "snapshots.git") == self.git_dir and (self.git_dir / "HEAD").exists():
                 return  # legacy store, which may not have a workdir marker
@@ -234,7 +285,7 @@ class Snapshots:
                 roots.append(home())
             except ImportError:
                 pass
-            work_resolved = self.workdir.resolve()
+            work_resolved = network_snapshots.read_call(self.workdir.resolve)
             for candidate in roots:
                 try:
                     rel = candidate.resolve().relative_to(work_resolved).as_posix().rstrip("/")
@@ -245,7 +296,7 @@ class Snapshots:
             with open(self.git_dir / "info" / "exclude", "a", encoding="utf-8") as f:
                 f.write("\n".join(excludes) + "\n")
             self._borrow_objects()
-            osutil.atomic_write_text(self.git_dir / "workdir", str(self.workdir.resolve()) + "\n")
+            network_snapshots.write_text(self.git_dir / "workdir", str(work_resolved) + "\n")
 
     def recovery_paths(self) -> list[str]:
         """Candidate names for explicit recovery, without staging or changing any project files."""
@@ -261,8 +312,9 @@ class Snapshots:
         """In a git repository: read the project's objects instead of storing a copy (never written to)."""
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         try:
-            out = subprocess.run([*GIT, "rev-parse", "--git-common-dir"], cwd=self.workdir, capture_output=True,
-                                 text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S, env=env)
+            out = self._run_git([*GIT, "rev-parse", "--git-common-dir"], cwd=self.workdir, env=env)
+        except network_snapshots.Cancelled:
+            raise
         except (OSError, subprocess.SubprocessError):
             return
         common = out.stdout.strip() if out.returncode == 0 else ""
@@ -274,24 +326,36 @@ class Snapshots:
     def _has_commit(self, path: str) -> bool:
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         try:
-            return subprocess.run([*GIT, "rev-parse", "--verify", "-q", "HEAD"], cwd=self.workdir / path,
-                                  capture_output=True, timeout=TIMEOUT_S, env=env).returncode == 0
+            return self._run_git([*GIT, "rev-parse", "--verify", "-q", "HEAD"],
+                                 cwd=self.workdir / path, env=env).returncode == 0
+        except network_snapshots.Cancelled:
+            raise
         except (OSError, subprocess.SubprocessError):
             return False
 
     def _leave_out_large(self) -> list[str]:
         """Files not in the snapshots yet that are larger than MAX_FILE_BYTES: excluded for good (see above).
         Returns the nested git repositories not in the snapshots yet (listed as "name/")."""
+        paths = filter(None, self._git("ls-files", "--others", "--exclude-standard", "-z").split("\0"))
+
+        def classify(path):
+            network_snapshots.check_cancelled()
+            if not path.endswith("/"):
+                try:
+                    return path, (self.workdir / path).stat().st_size > MAX_FILE_BYTES
+                except OSError:
+                    pass
+            return path, False
+
         big, nested = [], []
-        for path in self._git("ls-files", "--others", "--exclude-standard", "-z").split("\0"):
-            if path.endswith("/"):
-                nested.append(path)
-                continue
-            try:
-                if path and (self.workdir / path).stat().st_size > MAX_FILE_BYTES:
+        with network_snapshots._read_pool(16) if self.network else contextlib.nullcontext() as pool:
+            results = network_snapshots._ordered(pool, classify, paths) if pool is not None else map(classify, paths)
+            for path, large in results:
+                if large:
                     big.append(path)
-            except OSError:
-                continue
+                elif path.endswith("/"):
+                    nested.append(path)
+        network_snapshots.check_cancelled()
         if big:
             with open(self.git_dir / "info" / "exclude", "a", encoding="utf-8") as f:
                 f.write("".join("/" + _literal(p) + "\n" for p in big))
@@ -302,30 +366,66 @@ class Snapshots:
         """checkpoint() in a thread of its own, so a turn's first model call does not wait for it; *then* gets the
         commit. The event is set once both are done: the agent runs no command before (Agent.tools_gate)."""
         done = threading.Event()
-        cancelled = threading.Event()
-        self._pending_capture = cancelled
+        cancelled = threading.Event() if self.network else None
+        if cancelled is not None:
+            with self._capture_lock:
+                self._pending_captures.append(cancelled)
 
         def run() -> None:
-            self._capture.cancelled = cancelled
             commit = None
+            token = network_snapshots.capture_signal.set(cancelled)
             try:
                 if lock is not None:
-                    with lock:
+                    with _capture_lock(lock):
                         commit = self.checkpoint(label)
                 else:
                     commit = self.checkpoint(label)
+            except network_snapshots.Cancelled:
+                pass
             finally:
+                network_snapshots.capture_signal.reset(token)
+                if cancelled is not None:
+                    with self._capture_lock:
+                        self._pending_captures.remove(cancelled)
                 try:
                     then(commit)
                 finally:
                     done.set()
-        threading.Thread(target=run, name="freehand-snapshot", daemon=True).start()
+        try:
+            threading.Thread(target=run, name="freehand-snapshot", daemon=True).start()
+        except BaseException:
+            if cancelled is not None:
+                with self._capture_lock:
+                    self._pending_captures.remove(cancelled)
+            raise
         return done
 
     def cancel_capture(self) -> None:
-        pending = getattr(self, "_pending_capture", None)
-        if self.network and pending is not None:
-            pending.set()
+        """Signal this session's active and queued network captures without waiting for them."""
+        with self._capture_lock:
+            for cancelled in self._pending_captures:
+                cancelled.set()
+
+    @contextlib.contextmanager
+    def capture(self, cancelled: threading.Event | None = None):
+        """Group the final diff and finish into a cancellable network capture."""
+        if not self.network:
+            yield
+            return
+        if cancelled is None:
+            cancelled = threading.Event()
+        with self._capture_lock:
+            self._pending_captures.append(cancelled)
+        token = network_snapshots.capture_signal.set(cancelled)
+        try:
+            network_snapshots.check_cancelled()
+            yield
+        except network_snapshots.Cancelled as exc:
+            raise SnapshotCancelled(str(exc)) from None
+        finally:
+            network_snapshots.capture_signal.reset(token)
+            with self._capture_lock:
+                self._pending_captures.remove(cancelled)
 
     def checkpoint(self, label: str) -> str | None:
         """Record the files as they are before a turn. Returns the commit, or None when undo is unavailable."""
@@ -338,6 +438,8 @@ class Snapshots:
                 entries.append({"commit": commit, "label": label[:200], "time": time.time(),
                                 "owner": self.index.parent.name})
                 self._save(entries)
+        except network_snapshots.Cancelled:
+            return None
         except SnapshotTimeout as exc:
             self._consecutive_timeouts += 1
             if self._consecutive_timeouts >= 2:
@@ -360,6 +462,7 @@ class Snapshots:
         with self._locked():
             entries = self.entries(strict=True)
             for entry in entries:
+                network_snapshots.check_cancelled()
                 if entry["commit"] == commit:
                     entry.update(end=end, end_time=time.time())
             self._save(entries)
@@ -484,6 +587,7 @@ class Snapshots:
                 self._git("diff", "--name-status", "--no-renames", "-z", commit, to, *spec)))
             files = []
             for row in self._git("diff", "--numstat", "--no-renames", "-z", commit, to, *spec).split("\0"):
+                network_snapshots.check_cancelled()
                 added, _, rest = row.partition("\t")
                 deleted, _, path = rest.partition("\t")
                 if path:
