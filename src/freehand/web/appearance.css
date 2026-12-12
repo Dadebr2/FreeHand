@@ -1,0 +1,156 @@
+/* The wallpaper sits under the workspace. The sidebar and composer keep their opaque surfaces. */
+:root[data-fh-background] {
+  --fh-workspace-link: color-mix(in srgb, var(--violet), var(--ink) 60%);
+}
+:root[data-fh-background] #app > main {
+  isolation: isolate;
+  --muted: color-mix(in srgb, var(--ink) 86%, var(--bg));
+  --faint: color-mix(in srgb, var(--ink) 84%, var(--bg));
+  --violet: var(--fh-workspace-link);
+}
+.fh-preview { isolation: isolate; }
+:root[data-fh-background] #app > main::before, .fh-preview[data-fh-background]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--fh-background) center / cover no-repeat;
+  opacity: var(--fh-opacity);
+  filter: blur(var(--fh-blur, 0px));
+  clip-path: inset(0);
+}
+:root[data-fh-contrast] {
+  --soft: var(--ink);
+  --muted: color-mix(in srgb, var(--ink) 83%, var(--bg));
+  --faint: color-mix(in srgb, var(--ink) 78%, var(--bg));
+  --hair: color-mix(in srgb, var(--ink) 54%, var(--bg));
+}
+:root[data-fh-accent] {
+  --accent: color-mix(in srgb, var(--fh-accent), var(--ink) 72%);
+  --violet: var(--accent);
+  --select: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.fh-project-dot {
+  display: inline-block;
+  inline-size: 8px;
+  block-size: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--fh-project-color-local, var(--fh-project-color, currentColor));
+  box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 68%, transparent);
+}
+
+dialog.fh-appearance {
+  --fh-line: color-mix(in srgb, var(--ink) 33%, var(--raised));
+  --fh-panel: color-mix(in srgb, var(--ink) 3%, var(--raised));
+  --fh-caption: color-mix(in srgb, var(--ink) 72%, var(--raised));
+  color: var(--ink);
+  background: var(--raised);
+  width: min(570px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--fh-line);
+  border-radius: 18px;
+  box-shadow: 0 24px 84px #0007;
+}
+dialog.fh-appearance-rename { width: min(444px, calc(100vw - 24px)); }
+dialog.fh-appearance[open]::backdrop { background: #0a0a13a3; }
+.fh-appearance form { margin: 0; }
+.fh-appearance header, .fh-appearance footer { padding: 16px 22px; }
+.fh-appearance header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.fh-appearance header h2 { font-size: 23px; line-height: 1.2; margin: 4px 0; }
+.fh-appearance header p { color: var(--fh-caption); margin-bottom: 0; }
+.fh-appearance .fh-kicker, .fh-preview span { font-size: 10px; letter-spacing: .12em; font-weight: 700; }
+.fh-appearance .fh-kicker { color: var(--fh-caption); }
+.fh-appearance .fh-body { background: var(--fh-panel); padding: 14px 22px 17px; border-block: 1px solid var(--hair); }
+.fh-appearance .fh-fields { min-inline-size: 0; border: 0; margin: 0; padding: 0; }
+.fh-appearance .fh-fields:disabled { opacity: .62; }
+.fh-appearance .fh-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+.fh-appearance .fh-toggles, .fh-appearance-rename .fh-grid { margin-top: 10px; }
+.fh-appearance .fh-field { display: grid; gap: 4px; font-weight: 600; font-size: 13px; min-width: 0; }
+.fh-appearance .fh-scope, .fh-appearance .fh-inherit { margin-bottom: 10px; }
+.fh-appearance .fh-upload { grid-column: 1 / -1; }
+.fh-appearance .fh-check { display: flex; align-items: center; gap: 7px; font-size: 13px; min-height: 28px; }
+.fh-appearance input[type="checkbox"] { margin: 0; inline-size: 17px; block-size: 17px; flex: none; }
+.fh-appearance :is(input, select) { accent-color: var(--accent); }
+.fh-appearance :is(select, input[type="text"], input[type="color"], input[type="file"]) {
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  font-weight: 400;
+  color: var(--ink);
+  background-color: var(--raised);
+  border: 1px solid var(--fh-line);
+  border-radius: 8px;
+}
+.fh-appearance :is(select, input[type="text"]) { min-height: 35px; padding: 5px 28px 5px 9px; }
+.fh-appearance input[type="file"] { padding: 4px; }
+.fh-appearance input[type="color"] { height: 32px; padding: 3px 6px; cursor: pointer; }
+.fh-appearance input[type="range"] { grid-column: 1 / -1; width: 100%; margin: 2px 0; }
+.fh-appearance .fh-range { grid-template-columns: auto 1fr; align-items: center; }
+.fh-appearance :is(output, .fh-image-status, .fh-original) { color: var(--fh-caption); font-weight: 400; }
+.fh-appearance output { justify-self: end; font-variant-numeric: tabular-nums; }
+.fh-appearance .fh-original { margin-top: 0; }
+.fh-appearance .fh-preview {
+  --preview-bg: #fff;
+  --preview-ink: #18181b;
+  --preview-soft: #4c4c54;
+  --preview-link: #6139d4;
+  position: relative;
+  background: var(--preview-bg);
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--fh-line);
+  border-radius: 11px;
+  overflow: hidden;
+}
+.fh-preview[data-palette="dark"] {
+  --preview-bg: #151518;
+  --preview-ink: #ededef;
+  --preview-soft: #c9c9cf;
+  --preview-link: #b8a6ff;
+}
+.fh-preview[data-fh-accent] { --preview-link: color-mix(in srgb, var(--fh-accent), var(--preview-ink) 72%); }
+.fh-preview[data-fh-contrast] { --preview-soft: var(--preview-ink); }
+.fh-preview .fh-preview-card {
+  display: grid;
+  gap: 1px;
+  width: max-content;
+  max-width: 100%;
+  padding: 8px 13px;
+  background: var(--preview-bg);
+  color: var(--preview-ink);
+  border-left: 3px solid var(--preview-link);
+  border-radius: 6px;
+}
+.fh-preview span { color: var(--preview-link); }
+.fh-preview small { color: var(--preview-soft); }
+.fh-appearance footer { display: grid; gap: 8px; }
+.fh-appearance .fh-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.fh-appearance .fh-message { color: var(--fh-caption); font-size: 13px; }
+.fh-appearance footer:has(.fh-message:empty) { gap: 0; }
+.fh-appearance button { border: 1px solid transparent; border-radius: 8px; min-height: 34px; padding: 5px 11px; }
+.fh-appearance button:hover { background: var(--hover); }
+.fh-appearance button.fh-close { font-size: 21px; line-height: 1; min-width: 34px; padding: 4px; }
+.fh-appearance button.fh-restore { margin-right: auto; color: var(--fh-caption); }
+.fh-appearance button.fh-cancel { border-color: var(--fh-line); }
+.fh-appearance button.fh-save { color: var(--bg); background: var(--ink); font-weight: 600; }
+.fh-appearance button.fh-save:hover:not(:disabled) { opacity: .86; }
+.fh-appearance :is(button, input, select):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.fh-appearance h2:focus { outline: none; }
+
+@media (max-width: 430px) {
+  .fh-appearance header, .fh-appearance .fh-body, .fh-appearance footer { padding-inline: 13px; }
+}
+@media (forced-colors: active) {
+  :root[data-fh-background] #app > main::before, .fh-preview[data-fh-background]::before { display: none; }
+  .fh-preview .fh-preview-card { border-color: LinkText; }
+  .fh-appearance button.fh-save { border-color: ButtonText; }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog.fh-appearance, dialog.fh-appearance::backdrop { transition: none; }
+}
