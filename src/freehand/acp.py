@@ -17,7 +17,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from freehand import __version__, acp_mcp, connections, control, localcommands, mcp, session, ui, usercommands
+from freehand import __version__, acp_mcp, connections, control, jobs, localcommands, mcp, session, ui, usercommands
 from freehand.runtime.agent import image_part
 
 MAX_BYTES = 16 * 1024 * 1024
@@ -155,6 +155,21 @@ class Conversation:
 
     def prompt(self, rid: Any, blocks: Any, finish: Callable[[Any, dict], None]) -> None:
         text, images = content(blocks, self.expand_command)
+        if localcommands.parse(text) and (len(blocks) != 1 or blocks[0].get("type") != "text"
+                                           or text.strip() != blocks[0]["text"].strip()):
+            raise RpcError(-32602, "Type the local command directly, without attachments.")
+        args = jobs.parse(text)
+        if args is not None:
+            with self.lock:
+                if self.active:
+                    raise RpcError(-32000, "A prompt is already running in this session.")
+                try:
+                    result = jobs.run_local(self.ctl, args, may_start=os.environ.get("FREEHAND_ACP_JOBS") == "1")
+                except jobs.JobError as exc:
+                    raise RpcError(-32602, str(exc)) from None
+                self.text("agent_message_chunk", "\n".join("    " + row for row in result.splitlines()))
+                finish(rid, {"result": {"stopReason": "end_turn"}})
+            return
         with self.lock:
             if self.active:
                 raise RpcError(-32000, "A prompt is already running in this session.")
@@ -220,7 +235,8 @@ class Conversation:
                           "input": {"hint": "Optional arguments"}} for cmd in commands]
         except OSError:
             available = []
-        self.update(sessionUpdate="available_commands_update", availableCommands=available)
+        if not self.ctl.closed:
+            self.update(sessionUpdate="available_commands_update", availableCommands=available)
 
     def expand_command(self, text: str) -> str | None:
         return usercommands.expand(self.ctl.cwd, text, project=self.project_commands())
@@ -310,7 +326,7 @@ class Conversation:
 
     def close(self) -> None:
         self.cancel()
-        self.ctl.closed = True
+        self.ctl.close_background()
         self.ctl.suggestions.cancel()
         if self.ctl.tail:
             self.ctl.tail.set()
@@ -376,7 +392,9 @@ class Server:
             self.finish(rid, reply)
             if method in ("session/new", "session/load") and "result" in reply:
                 sid = result["sessionId"] if method == "session/new" else params["sessionId"]
-                self.sessions[sid].advertise_commands()
+                # A large skill catalog must not block the ACP message reader or cancellation.
+                threading.Thread(target=self.sessions[sid].advertise_commands,
+                                 name="freehand-commands", daemon=True).start()
 
     def dispatch(self, method: str, params: dict[str, Any], rid: Any) -> dict[str, Any]:
         if method == "initialize":
@@ -449,7 +467,6 @@ class Server:
         try:
             ctl = control.Controller(directory, cwd)
             if ctl.locked_elsewhere():
-                ctl.closed = True
                 raise RpcError(-32000, "Session is running in another Freehand process.")
             known = acp_mcp.servers(session.load_settings(), directory)
             names = [name for name, spec in known.items() if not spec.get("_acp_removed")]
@@ -467,7 +484,7 @@ class Server:
             self.sessions[directory.name] = conv
         except Exception:
             if "ctl" in locals():
-                ctl.closed = True
+                ctl.close_background()
                 ctl.suggestions.cancel()
             broker.close()
             raise

@@ -19,7 +19,7 @@ from collections import deque
 from pathlib import Path
 from typing import Any, Callable
 
-from freehand import connections, export, hooks, inputs, localcommands, memory, session, ui
+from freehand import connections, export, hooks, inputs, jobs, localcommands, memory, session, ui
 from freehand.runtime import osutil
 from freehand.runtime.agent import Agent, Cancelled, SessionBusy, image_part
 from freehand.snapshots import SnapshotError, Snapshots
@@ -229,6 +229,7 @@ class Controller:
         self.elsewhere_since: float | None = None
         self.journal_size = self._journal_size()          # how much of the journal this process has accounted for
         self.closed = False
+        self.jobs = jobs.JobManager()
         self.cancel_swarm: Callable[[], bool] | None = None
         self.mcp_names: list[str] | None = None
         self.mcp_refresh: str | None = None
@@ -857,9 +858,17 @@ class Controller:
         if snap is not None:
             snap.wait()
 
+    def background_busy(self) -> bool:
+        return any(job["state"] in ("starting", "running", "stopping") for job in self.jobs.status())
+
+    def close_background(self, timeout=3) -> None:
+        with self.lock:
+            self.closed = True
+        self.jobs.close(timeout)
+
     def idle(self) -> None:
-        if self.busy:
-            raise ControlError("This waits until the model is done.")
+        if self.busy or self.background_busy():
+            raise ControlError("Wait for active work in this session to finish.")
 
     # ---- the person's own commands -------------------------------------------------------------------------------- #
     def shell(self, command: str, share: bool = True) -> dict[str, Any]:

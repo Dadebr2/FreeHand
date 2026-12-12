@@ -35,7 +35,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from freehand import __version__, connections, export, mcp, modelicons, session, ui, usercommands, workbench
+from freehand import __version__, connections, export, jobs, localcommands, mcp, modelicons
+from freehand import session, ui, usercommands, workbench
 from freehand.control import IMAGES_MAX, ControlError, Controller, history
 from freehand.html_preview import HTML_FILES, HTMLPreviews
 from freehand.runtime import auth, osutil, providers
@@ -70,7 +71,7 @@ FILES_MAX = 20000              # files looked through for an @ mention
 MAX_LISTED = 60                                   # projects in the sidebar, and sessions sent for each, at first
 PICTURE = re.compile(r"\d{4}\.(png|jpg|gif|webp)")    # an image kept with a session (export.store_image)
 # the page's own slash commands: a command file or skill of the same name does not take their place
-PAGE_COMMANDS = ("new", "model", "effort", "diff", "undo", "rewind", "context", "rename", "export", "copy", "mcp",
+PAGE_COMMANDS = ("jobs", "new", "model", "effort", "diff", "undo", "rewind", "context", "rename", "export", "copy", "mcp",
                  "skills", "login", "settings", "help", "pin", "archive")
 SETTINGS = {"show_thinking": (None, "titles", "full", "off"), "web_theme": (None, "system", "light", "dark"),
             "notify": (None, "bell", "system", "off"), "progress_updates": (None, False, True),
@@ -281,7 +282,7 @@ class Hub:
 
     def busy(self) -> bool:
         with self.lock:
-            return any(c.busy for c in self.controllers.values())
+            return any(c.busy or c.background_busy() for c in self.controllers.values())
 
     def idle_for(self) -> float:
         """How long nothing has run and no page has been open (0 while either)."""
@@ -674,8 +675,7 @@ class Hub:
         for terminal in owned:
             self.workbench.terminals.pop(terminal.id, None)
         c.emit({"type": "deleted"})                     # a page open on it elsewhere moves on, and says why
-        with c.lock:
-            c.closed = True
+        c.close_background()
         c.suggestions.cancel()
         with self.lock:
             self.controllers.pop(sid, None)
@@ -724,7 +724,12 @@ class Hub:
         if not text.lstrip().startswith("/"):
             return text
         project = c.agent.cfg.get("project_instructions", True) is not False
-        return usercommands.expand(c.cwd, text, project, PAGE_COMMANDS) or text
+        expanded = usercommands.expand(c.cwd, text, project, PAGE_COMMANDS) or text
+        if jobs.parse(expanded) is not None:
+            raise ApiError(400, "Use /jobs directly without attachments.")
+        if expanded != text and localcommands.parse(expanded):
+            raise ApiError(400, "Type the local command directly.")
+        return expanded
 
     def pictures(self, c: Controller, names: Any) -> list[tuple[str, bytes]]:
         """Images kept with the session, by name, to send again (a message tried again or edited)."""
@@ -1213,6 +1218,14 @@ class Handler(BaseHTTPRequestHandler):
                 url = hub.html_previews.url(path) if action == "browser" and path.suffix.lower() in HTML_FILES else ""
                 linked_file_action(path, action, browser_url=url, editor=str(data.get("editor", "code")))
                 return {"ok": True}
+            if action == "jobs":
+                args = data.get("args", "")
+                if not isinstance(args, str):
+                    raise ApiError(400, "Job arguments must be text.")
+                try:
+                    return {"text": jobs.run_local(c, args, may_start=True)}
+                except jobs.JobError as exc:
+                    raise ApiError(400, str(exc)) from None
             if action == "message":
                 images = []
                 for img in (data.get("images") or [])[:IMAGES_MAX]:
@@ -1305,8 +1318,11 @@ def make_server(cwd: Path, port: int = 0) -> tuple[ThreadingHTTPServer, Hub]:
     close = httpd.server_close
 
     def close_workbench() -> None:
-        for controller in list(hub.controllers.values()):
-            controller.closed = True
+        controllers = list(hub.controllers.values())
+        for controller in controllers:
+            controller.close_background(timeout=0)
+        for controller in controllers:
+            controller.close_background()
             controller.suggestions.cancel()
         hub.workbench.close()
         hub.html_previews.close()

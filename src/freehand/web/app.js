@@ -4027,6 +4027,30 @@ function syncOutbox() {
   box.hidden = !view.waiting.length;
 }
 
+function restoreFollowUp(key, text, files, images) {
+  const here = draftKey() === key;
+  const draft = here ? input.value : drafts[key] || "";
+  const combined = text && draft ? text + "\n\n" + draft : text || draft;
+  const keptFiles = here ? view.files : draftFiles[key] || [];
+  for (const file of files) {
+    if (!file.path || !keptFiles.some((f) => f.path === file.path)) keptFiles.push(file);
+  }
+  const keptImages = here ? view.images : draftImages[key] || [];
+  keptImages.push(...images);
+  if (here) {
+    setInput(combined, text.length);
+    drawThumbs();
+    grow();
+    keepDraft();
+  } else {
+    if (combined) drafts[key] = combined;
+    if (keptFiles.length) draftFiles[key] = keptFiles;
+    if (keptImages.length) draftImages[key] = keptImages;
+    draftsTouched.add(key);
+  }
+  saveDrafts();
+}
+
 function removeWaiting(ev) {
   const i = view.waiting.findIndex((n) => ev.queue_id ? n.dataset.id === ev.queue_id
     : n.dataset.text === ev.text && (!ev.queued || n.dataset.mode !== "queue"));
@@ -4097,22 +4121,15 @@ function waitingNode(entry) {
         });
         return { name: image.name, data: url.split(",")[1], url, size: blob.size };
       }));
+      const requested = view.state;
       const result = await api(`/api/sessions/${sid}/unqueue`, { text: entry.text, queue_id: entry.id });
       if (view.session === sid) {
-        if (result.state) setState(result.state); else removeWaiting({ text: entry.text, queue_id: entry.id });
-        restoreUserMessage(entry.text);
-        view.images.push(...images);
-        drawThumbs();
-        keepDraft();
-        input.focus();
-      } else {
-        // A navigation during the request must return input to its own conversation, not discard it.
-        drafts[sid] = message.text + (drafts[sid] ? "\n\n" + drafts[sid] : "");
-        draftFiles[sid] = [...(draftFiles[sid] || []), ...message.files];
-        draftImages[sid] = [...(draftImages[sid] || []), ...images];
-        draftsTouched.add(sid);
-        saveDrafts();
+        // A later SSE update can arrive before this HTTP acknowledgement.
+        if (result.state && view.state === requested) setState(result.state);
+        else if (entry.id || !result.state) removeWaiting({ text: entry.text, queue_id: entry.id });
       }
+      restoreFollowUp(sid, message.text, message.files, images);
+      if (view.session === sid) input.focus();
     } finally { back.disabled = false; }
   }));
   node.append(details, back);
@@ -4166,16 +4183,19 @@ async function send(mode = "steer") {
   view.sending = true;
   view.sentAt = Date.now();
   const images = view.images, files = view.files;
-  const giveBack = () => { input.value = text; view.images = images; view.files = files; drawThumbs(); grow(); };
+  let key = draftKey(), sentPics = null;
+  const giveBack = () => restoreFollowUp(key, text, files, images);
   input.value = "";
   view.images = [];
   view.files = [];
   drawThumbs();
   grow();
+  keepDraft();
   try {
-    if (!(await ensureSession())) { giveBack(); return; }
+    if (!view.session && !(await ensureSession())) { giveBack(); return; }
+    key = draftKey();
     log.querySelector(".welcome")?.remove();
-    view.sentPics = images.length ? images.map((i) => i.url) : null;
+    sentPics = view.sentPics = images.length ? images.map((i) => i.url) : null;
     const body = { mode, text: withFiles(text, files), images: images.map(({ name, data }) => ({ name, data })) };
     const sentSession = view.session, sentState = view.state;
     const { result } = await api(at("message"), body);
@@ -4197,10 +4217,12 @@ async function send(mode = "steer") {
       view.relist = true;                             // and again once it is on disk: see model_call
     }
   } catch (err) {
-    view.sentPics = null;
+    if (sentPics && view.sentPics === sentPics) view.sentPics = null;
     giveBack();
-    notice(err.message);
-    if (/freehand login/.test(err.message)) connect("chatgpt");
+    if (draftKey() === key) {
+      notice(err.message);
+      if (/freehand login/.test(err.message)) connect("chatgpt");
+    }
   } finally {
     view.sending = false;
   }
@@ -4226,7 +4248,19 @@ const runShell = async (text) => {
 };
 
 // What typing "/" offers. Each does its thing here, in the page; nothing of it goes to the model.
+async function runJobs(text = '/jobs') {
+  if (!(await ensureSession())) return;
+  const sid = view.session;
+  const { text: result } = await api(at("jobs"), { args: text.replace(/^\/jobs\b/i, "").trimStart() });
+  if (view.session === sid) {
+    log.querySelector(".welcome")?.remove();
+    add(el("pre", "note", result));
+    toBottom();
+  }
+}
+
 const COMMANDS = [
+  ["/jobs", "manage this session's background commands", guard(runJobs)],
   ["/new", "start a new session in this folder", () => clearSession()],
   ["/model", "switch the model", () => pickModelAndEffort()],
   ["/effort", "reasoning effort", () => pickEffort($("model"))],
@@ -4256,8 +4290,12 @@ const COMMANDS = [
 // puts in its text), or a path such as /usr/local/bin, sent as it is.
 function runCommand(text) {
   const name = text.split(/\s/)[0];
-  const found = COMMANDS.find((c) => c[0] === name);
-  if (found) { found[2](); return "ran"; }
+  const found = COMMANDS.find((c) => c[0] === name.toLowerCase());
+  if (found?.[0] === "/jobs" && (view.images.length || view.files.length || pendingAttachments().length)) {
+    notice("Use /jobs without attachments.");
+    return "unknown";
+  }
+  if (found) { found[2](text); return "ran"; }
   if (view.commands.some((c) => `/${c.name}` === name.toLowerCase())) return "message";
   if (name.slice(1).includes("/") || name === "/") return "message";
   const near = [...COMMANDS.map((c) => c[0]), ...view.commands.map((c) => `/${c.name}`)]

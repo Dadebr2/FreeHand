@@ -53,6 +53,8 @@ COMMAND_GROUPS = [
     ("Conversation", {
         "/diff": "file changes since your last message (/diff all: since the first; /diff PATH: one file)",
         "/undo": "put the files back as they were before your last message",
+        "/checkpoint": "save a manual workspace checkpoint",
+        "/rollback": "preview or apply a workspace checkpoint",
         "/copy": "copy the model's last reply (/copy 2: the one before it; /copy code: a code block in it)",
         "/fork": "copy this conversation into a new session and go on there (also /branch)",
         "/context": "open the model's editable transcript in $EDITOR",
@@ -1614,13 +1616,11 @@ class Interactive:
         *every* (ctrl+o draws them all)."""
         entries = [e for e in export.timeline(self.dir) if e["kind"] not in ("step", "shared", "refusal")]
         r = self.renderer
-        self.hidden_steps = 0 if every else max(len(entries) - REPLAY_STEPS, 0)
+        self.hidden_steps = 0
+        if not every:
+            entries, self.hidden_steps = session.replay_window(entries, REPLAY_STEPS)
         if self.hidden_steps:
             r.notice(f"… {self.hidden_steps} earlier steps · ctrl+o shows them (/export the whole session)")
-            entries = entries[-REPLAY_STEPS:]
-            while entries and entries[0]["kind"] != "user":     # from the start of a turn, not halfway into one
-                self.hidden_steps += 1
-                entries.pop(0)
         started = last = None
 
         def close() -> None:
@@ -2285,7 +2285,7 @@ class Interactive:
         last = entries[-1]
         changes = self.snaps.changes_since(last["commit"])
         if not changes:
-            self.snaps._save(entries[:-1])
+            self.snaps.drop(last["commit"])
             self.say(f"No file changes since before “{label_text(last)}”. /undo again to go further back.", "dim")
             return
         names = {"A": "remove (added)", "M": "restore", "D": "restore (deleted)"}
@@ -2399,7 +2399,10 @@ class Interactive:
         arg = arg.strip()
         if cmd == "/quit":
             return "quit"
-        if cmd == "/undo":
+        if cmd in ("/checkpoint", "/rollback"):
+            from freehand import recovery
+            self.say(recovery.run(self.snaps, cmd[1:], arg))
+        elif cmd == "/undo":
             self.undo()
         elif cmd == "/help":
             self.help()

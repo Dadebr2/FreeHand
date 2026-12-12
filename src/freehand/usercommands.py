@@ -17,6 +17,9 @@ from freehand.runtime import auth
 
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
 LOCAL = {
+    "checkpoint": "Save workspace files or list saved checkpoints with --list",
+    "rollback": "Preview a checkpoint by ID, then add --apply to restore",
+    "jobs": "Manage background commands · start, status, output, cancel",
     "privacy": "Check staged text and Git identity · --outgoing checks local commits",
     "budget": "Estimate current context by category",
     "compact": "Summarize older messages using the current model",
@@ -84,11 +87,11 @@ def expand(cwd: Path, text: str, project: bool = True, taken: Any = ()) -> str |
     if not head.startswith("/"):
         return None
     name, args = head[1:].lower(), rest.strip()
+    if name in LOCAL:
+        return None if name in {str(t).lstrip("/") for t in taken} else text
     command = next((c for c in available(cwd, project, taken) if c["name"] == name), None)
     if command is None:
         return None
-    if command["kind"] == "local":
-        return text
     if command["kind"] == "builtin":
         body = BUILTIN[name][1]
     elif command["kind"] == "skill":

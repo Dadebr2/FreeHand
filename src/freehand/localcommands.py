@@ -22,6 +22,11 @@ def run(ctl, name, args):
         if name == "doctor":
             return context_report.doctor(ctl, args)
         return context_report.compact(ctl, args)
+    if name in ("checkpoint", "rollback"):
+        from freehand import recovery
+        if ctl.background_busy() or ctl.shell_proc is not None:
+            raise ValueError("Pause active jobs before checking or restoring the workspace.")
+        return recovery.run(ctl.snaps, name, args)
     if name == "privacy":
         from freehand import privacy
         return privacy.command(ctl.cwd, args)

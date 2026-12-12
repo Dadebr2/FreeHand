@@ -62,6 +62,8 @@ internal static class FreehandAcp
             UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
         };
+        if (String.IsNullOrEmpty(Environment.GetEnvironmentVariable("FREEHAND_ACP_JOBS")))
+            command.EnvironmentVariables["FREEHAND_ACP_JOBS"] = "1";
         string home = Environment.GetEnvironmentVariable("USERPROFILE");
         if (!String.IsNullOrEmpty(home) && String.IsNullOrEmpty(Environment.GetEnvironmentVariable("FREEHAND_HOME")))
         {

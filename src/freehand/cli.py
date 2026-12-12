@@ -934,7 +934,7 @@ def cmd_acp(args: argparse.Namespace) -> int:
 
 def cmd_web(args: argparse.Namespace) -> int:
     """The interface in a browser window (or, with --json, for the desktop app that starts this)."""
-    from freehand import daemon, server
+    from freehand import daemon
     if args.daemon:
         return daemon.serve(Path.cwd())
     if args.background:
@@ -944,6 +944,7 @@ def cmd_web(args: argparse.Namespace) -> int:
             print(str(exc), file=sys.stderr)
             return 1
         return 0
+    from freehand import server
     try:
         httpd, hub = server.make_server(Path.cwd(), args.port)
     except OSError as exc:

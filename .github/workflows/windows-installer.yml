@@ -12,8 +12,8 @@ jobs:
   build:
     if: >-
       github.repository == 'Dadebr2/FreeHand' &&
-      github.ref == 'refs/heads/windows-native' &&
-      (github.event_name == 'workflow_dispatch' || !github.event.deleted)
+      ((github.ref == 'refs/heads/windows-native' && !github.event.deleted) ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/delivery/0.6'))
     runs-on: windows-latest
     timeout-minutes: 45
     outputs:
@@ -46,6 +46,13 @@ jobs:
             tests/test_acp.py tests/test_memory.py tests/test_skills_center.py tests/test_usercommands.py `
             tests/test_insights.py tests/test_swarm.py tests/test_windows_installer_workflow.py `
             tests/desktop_migrate_t3_test.py tests/test_server.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv run --no-sync pytest -q tests/test_context_report.py tests/test_privacy.py tests/test_command_startup.py `
+            tests/test_jobs.py tests/test_restore.py tests/test_local_actions.py `
+            tests/test_gitflow.py::test_commit_and_push_from_the_header_and_the_pr_page_without_gh `
+            tests/test_workbench.py::test_git_commit_branch_remote_configuration_and_history
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --test tests/web_follow_up_queue.js
       - run: npm ci
       - run: npm run test:build-deps
       - run: npm run test:updates

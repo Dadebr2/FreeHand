@@ -643,6 +643,35 @@ def _transcript_items(d: Path) -> list[dict[str, Any]]:
     return [it for it in items if isinstance(it, dict)]
 
 
+def replay_window(entries: list[dict[str, Any]], budget: int) -> tuple[list[dict[str, Any]], int]:
+    """Keep the turn spanning the cutoff intact; return visible entries and the hidden count."""
+    if budget < 1:
+        raise ValueError("Replay budget must be positive.")
+    start = max(0, len(entries) - budget)
+    while start:
+        entry = entries[start]
+        if entry.get("kind", entry.get("type")) == "user" and not entry.get("queued"):
+            break
+        start -= 1
+    return entries[start:], start
+
+
+def journal_rows(d: Path) -> Iterator[dict[str, Any]]:
+    """Read surviving journal records for display without repairing or rewriting the session."""
+    try:
+        stream = (d / "log" / "journal.jsonl").open("rb")
+    except FileNotFoundError:
+        return
+    with stream:
+        for line in stream:
+            try:
+                row = json.loads(line)
+            except (ValueError, RecursionError):
+                continue
+            if isinstance(row, dict):
+                yield row
+
+
 def first_user_text(d: Path) -> str:
     """The person's first words in the session, without the context block that precedes them."""
     for it in _transcript_items(d):
@@ -740,18 +769,32 @@ def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict
     return new
 
 
+class SessionLocked(RuntimeError):
+    """Another FreeHand process holds the session's write lock."""
+
+
+@contextlib.contextmanager
+def locked(d: Path) -> Iterator[None]:
+    """Require an idle session and exclude other writers for the duration of the operation."""
+    if not d.is_dir():
+        raise FileNotFoundError("Session no longer exists.")
+    with contextlib.ExitStack() as stack:
+        try:
+            stack.enter_context(osutil.file_lock(osutil.session_lock_path(d), exclusive=True,
+                                                 blocking=False, dir_mode=0o777))
+        except BlockingIOError:
+            raise SessionLocked(
+                "The model is working in that session in another FreeHand; stop it there first."
+            ) from None
+        if not d.is_dir():
+            raise FileNotFoundError("Session no longer exists.")
+        yield
+
+
 def trash(d: Path) -> Path:
-    """Take a session out of every list by moving it to trash/ under Freehand's home (as the web's delete does):
-    not deleted, so a mistake can be undone by moving it back. Refused while a turn runs in it elsewhere."""
-    # Taken even when no turn has made the lock file yet (a branch that never ran), and held until the folder has
-    # moved: a turn starting meanwhile in another Freehand is refused instead of writing into it.
-    lock_path = osutil.session_lock_path(d)
-    try:
-        with osutil.file_lock(lock_path, exclusive=True, blocking=False, dir_mode=0o777):
-            return _move_to_trash(d)
-    except BlockingIOError:
-        raise RuntimeError("the model is working in that session in another Freehand; stop it there "
-                           "first") from None
+    """Move an idle session to trash, from which it can be recovered."""
+    with locked(d):
+        return _move_to_trash(d)
 
 
 def _move_to_trash(d: Path) -> Path:
@@ -849,15 +892,7 @@ def export_markdown(d: Path, max_output_lines: int = 60) -> str:
     open_console = False
     from freehand import export
     known = export._known_calls(d)
-    try:
-        lines = (d / "log" / "journal.jsonl").read_text(encoding="utf-8").splitlines()
-    except FileNotFoundError:
-        lines = []
-    for raw in lines:
-        try:
-            ev = json.loads(raw)
-        except ValueError:
-            continue
+    for ev in journal_rows(d):
         kind = ev.get("kind")
         if open_console and kind in ("user", "assistant", "tool_call", "transcript_edit", "interrupt"):
             out += [fence, ""]

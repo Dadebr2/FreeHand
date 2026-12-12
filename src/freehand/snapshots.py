@@ -164,46 +164,81 @@ class Snapshots:
             raise SnapshotError((out.stderr or out.stdout).strip()[:500])
         return out.stdout
 
-    def entries(self) -> list[dict[str, Any]]:
+    def entries(self, *, strict: bool = False) -> list[dict[str, Any]]:
         try:
-            return json.loads(self.index.read_text(encoding="utf-8"))
-        except (FileNotFoundError, ValueError):
+            rows = json.loads(self.index.read_text(encoding="utf-8"))
+            if not isinstance(rows, list) or not all(
+                isinstance(row, dict) and _object_id(row.get("commit"))
+                and (not row.get("end") or _object_id(row["end"])) for row in rows
+            ):
+                raise ValueError("invalid checkpoint records")
+            return rows
+        except FileNotFoundError:
+            return []
+        except (OSError, ValueError):
+            if strict:
+                raise SnapshotError("Cannot read the checkpoint index; it was kept for recovery.") from None
             return []
 
     def _save(self, entries: list[dict[str, Any]]) -> None:
-        self.index.write_text(json.dumps(entries, indent=1) + "\n", encoding="utf-8")
+        with self._locked():
+            self.entries(strict=True)
+            osutil.atomic_write_text(self.index, json.dumps(entries, indent=1) + "\n", fsync=True)
+
+    def drop(self, commit: str) -> None:
+        """Remove only this entry, preserving checkpoints added by other processes."""
+        with self._locked():
+            entries = self.entries(strict=True)
+            kept = [entry for entry in entries if entry["commit"] != commit]
+            if kept != entries:
+                self._save(kept)
 
     def _commit(self, message: str) -> str:
         with self._locked():
-            if not (self.git_dir / "HEAD").exists():
-                self._git("init", "-q")
-                (self.git_dir / "info").mkdir(exist_ok=True)
-                excludes = list(ALWAYS_LEFT_OUT)
-                # Never snapshot our own git_dir or FREEHAND_HOME if a user/test works in an ancestor folder.
-                roots = [self.git_dir]
-                try:
-                    from freehand.runtime.auth import home
-                    roots.append(home())
-                except ImportError:
-                    pass
-                work_resolved = self.workdir.resolve()
-                for candidate in roots:
-                    try:
-                        rel = candidate.resolve().relative_to(work_resolved).as_posix().rstrip("/")
-                        if rel and rel != ".":
-                            excludes.append(f"/{rel}/")
-                    except ValueError:
-                        pass
-                with open(self.git_dir / "info" / "exclude", "a", encoding="utf-8") as f:
-                    f.write("\n".join(excludes) + "\n")
-                (self.git_dir / "workdir").write_text(str(self.workdir.resolve()) + "\n", encoding="utf-8")
-                self._borrow_objects()
+            self._initialize()
             # A nested repository with no commit yet cannot be a gitlink, and `add -A` fails on it (which turned undo
             # off). It is skipped only until it has a commit, so the restore check still sees it then.
             unborn = [p for p in self._leave_out_large() if not self._has_commit(p)]
             self._git("add", "-A", "--", ".", *(f":(exclude,literal){p.rstrip('/')}" for p in unborn))
             self._git("commit", "-q", "--allow-empty", "--no-verify", "-m", message)
             return self._git("rev-parse", "HEAD").strip()
+
+    def _initialize(self) -> None:
+        if not ((self.git_dir / "HEAD").exists() and (self.git_dir / "workdir").exists()):
+            if (self.index.parent / "snapshots.git") == self.git_dir and (self.git_dir / "HEAD").exists():
+                return  # legacy store, which may not have a workdir marker
+            self._git("init", "-q")
+            (self.git_dir / "info").mkdir(exist_ok=True)
+            excludes = list(ALWAYS_LEFT_OUT)
+            # Never snapshot our own git_dir or FREEHAND_HOME if a user/test works in an ancestor folder.
+            roots = [self.git_dir]
+            try:
+                from freehand.runtime.auth import home
+                roots.append(home())
+            except ImportError:
+                pass
+            work_resolved = self.workdir.resolve()
+            for candidate in roots:
+                try:
+                    rel = candidate.resolve().relative_to(work_resolved).as_posix().rstrip("/")
+                    if rel and rel != ".":
+                        excludes.append(f"/{rel}/")
+                except ValueError:
+                    pass
+            with open(self.git_dir / "info" / "exclude", "a", encoding="utf-8") as f:
+                f.write("\n".join(excludes) + "\n")
+            self._borrow_objects()
+            osutil.atomic_write_text(self.git_dir / "workdir", str(self.workdir.resolve()) + "\n")
+
+    def recovery_paths(self) -> list[str]:
+        """Candidate names for explicit recovery, without staging or changing any project files."""
+        if self._permanent_disabled:
+            raise SnapshotError(self.disabled or "Snapshots are unavailable.")
+        with self._locked():
+            self._initialize()
+            paths = self._git("ls-files", "--cached", "--others", "--exclude-standard", "-z").split("\0")
+            ignored = set(self._git("ls-files", "--cached", "--ignored", "--exclude-standard", "-z").split("\0"))
+            return sorted({path for path in paths if path not in ignored and not path.endswith("/")})
 
     def _borrow_objects(self) -> None:
         """In a git repository: read the project's objects instead of storing a copy (never written to)."""
@@ -272,7 +307,12 @@ class Snapshots:
         if self._permanent_disabled:
             return None
         try:
-            commit = self._commit(f"before: {label[:200]}")
+            with self._locked():
+                entries = self.entries(strict=True)
+                commit = self._commit(f"before: {label[:200]}")
+                entries.append({"commit": commit, "label": label[:200], "time": time.time(),
+                                "owner": self.index.parent.name})
+                self._save(entries)
         except SnapshotTimeout as exc:
             self._consecutive_timeouts += 1
             if self._consecutive_timeouts >= 2:
@@ -281,23 +321,19 @@ class Snapshots:
             else:
                 self.disabled = f"undo is off until the next checkpoint succeeds: {exc}"
             return None
-        except SnapshotError as exc:
+        except (SnapshotError, OSError) as exc:
             self._consecutive_timeouts = 0
             reason = "for this session" if self._permanent_disabled else "until the next checkpoint succeeds"
             self.disabled = f"undo is off {reason}: {exc}"
             return None
         self._consecutive_timeouts = 0
         self.disabled = None
-        entries = self.entries()
-        entries.append({"commit": commit, "label": label[:200], "time": time.time(),
-                        "owner": self.index.parent.name})
-        self._save(entries)
         return commit
 
     def finish(self, commit: str, end: str) -> None:
         """Record the end of a turn, so undo cannot claim later edits as that turn's work."""
         with self._locked():
-            entries = self.entries()
+            entries = self.entries(strict=True)
             for entry in entries:
                 if entry["commit"] == commit:
                     entry.update(end=end, end_time=time.time())
@@ -438,11 +474,11 @@ class Snapshots:
     def undo(self, require_end: bool = False,
              force: bool = False) -> tuple[dict[str, Any], list[tuple[str, str]]] | None:
         """Take back the last turn's edits and drop its checkpoint. Returns (checkpoint, changes), or None."""
-        entries = self.entries()
-        if not entries:
-            return None
-        last = entries[-1]
         with self._locked():
+            entries = self.entries(strict=True)
+            if not entries:
+                return None
+            last = entries[-1]
             planned = self.plan([last])
             if require_end and planned is None:
                 raise SnapshotError("This checkpoint has no recorded turn end. Its authorship cannot be established; "
@@ -455,8 +491,10 @@ class Snapshots:
         """What rewinding to *commit* would do to each file, without doing it: its status and line counts, and
         whether someone else's change in it is "kept" or in "conflict" with the turns' own edits."""
         with self._locked():
-            entries = self.entries()
-            at = next((i for i, e in enumerate(entries) if e["commit"] == commit), len(entries))
+            entries = self.entries(strict=True)
+            at = next((i for i, e in enumerate(entries) if e["commit"] == commit), None)
+            if at is None:
+                raise SnapshotError("Checkpoint not found in this session.")
             planned = self.plan(entries[at:])
             if planned is None:
                 raise SnapshotError("These checkpoints have no recorded turn end. Use Git to restore reviewed files.")
@@ -484,8 +522,10 @@ class Snapshots:
         A change someone else made to the same lines stops it (SnapshotConflict) unless *force*; the files as they
         were are then in `overwritten` for restore_paths()."""
         with self._locked():
-            entries = self.entries()
-            at = next((i for i, e in enumerate(entries) if e["commit"] == commit), len(entries))
+            entries = self.entries(strict=True)
+            at = next((i for i, e in enumerate(entries) if e["commit"] == commit), None)
+            if at is None:
+                raise SnapshotError("Checkpoint not found in this session.")
             planned = self.plan(entries[at:])
             if require_end and planned is None:
                 raise SnapshotError("These checkpoints have no recorded turn end. Use Git to restore reviewed files.")
@@ -601,6 +641,11 @@ class Snapshots:
         for i in range(0, len(to_checkout), 200):
             self._git("checkout", commit, "--", *to_checkout[i:i + 200])
         return changes
+
+
+def _object_id(value: Any) -> bool:
+    return (isinstance(value, str) and len(value) in (40, 64)
+            and all(c in "0123456789abcdef" for c in value))
 
 
 def _status(now: Any, result: Any) -> str:
