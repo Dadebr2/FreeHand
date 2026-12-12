@@ -223,10 +223,11 @@ async function check() {
     // Windows .cmd/.bat launchers with spaces in the path must be quoted for cmd.exe /d /s /c.
     const calls = [];
     const binPath = "C:\\Users\\Jane Doe\\tools\\freehand.cmd";
+    let startupTimeout;
     const winCtx = vm.createContext({
       __dirname: root, URL, AbortSignal,
       process: { env: { FREEHAND_BIN: binPath, ComSpec: "C:\\Windows\\System32\\cmd.exe" }, platform: "win32" },
-      setTimeout() { return 1; }, clearTimeout() {}, setInterval() {},
+      setTimeout(fn, ms) { startupTimeout = ms; return 1; }, clearTimeout() {}, setInterval() {},
       require(name) {
         if (name === "electron") return {
           app: { isPackaged: false, getPath: () => "C:\\unused", requestSingleInstanceLock: () => false, quit() {} },
@@ -256,6 +257,7 @@ async function check() {
     });
     vm.runInContext(source, winCtx, { timeout: 1000 });
     const started = await winCtx.startServer(binPath);
+    assert.equal(startupTimeout, 180000, "allow for cold Windows CLI and service startup");
     assert.equal(started.url, NEW);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].cmd, "C:\\Windows\\System32\\cmd.exe");

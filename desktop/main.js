@@ -110,8 +110,12 @@ function startServer(bin) {
       : spawn(bin, ["web", "--background"], {
           cwd: lastFolder(), stdio: ["ignore", "pipe", "pipe"], windowsHide: true,
         });
-    const timer = setTimeout(() => { run.kill();
-      reject(new Error("Local service startup timed out (45 seconds).")); }, 45000);
+    // A cold Windows launch loads two packaged processes. Allow the CLI its own server startup deadline.
+    const timeoutSeconds = process.platform === "win32" ? 180 : 45;
+    const timer = setTimeout(() => {
+      run.kill();
+      reject(new Error(`Local service startup timed out (${timeoutSeconds} seconds).`));
+    }, timeoutSeconds * 1000);
     run.on("error", (error) => { clearTimeout(timer); reject(error); });
     run.stdout.on("data", (chunk) => { out += chunk; });
     run.stderr.on("data", (chunk) => { err = (err + chunk).slice(-4000); });

@@ -24,7 +24,7 @@ from freehand.runtime import auth, osutil
 
 # a server with nothing running and no page open this long ends (FREEHAND_WEB_IDLE_S: for tests)
 IDLE_S = float(os.environ.get("FREEHAND_WEB_IDLE_S") or 600)
-START_TIMEOUT_S = 45.0
+START_TIMEOUT_S = 120.0 if os.name == "nt" else 45.0
 
 
 def state_path() -> Path:

@@ -49,6 +49,7 @@ jobs:
       - run: npm ci
       - run: npm run test:build-deps
       - run: npm run test:updates
+      - run: node ../tests/desktop_service.js
       - name: Validate release versions
         id: release
         run: |
