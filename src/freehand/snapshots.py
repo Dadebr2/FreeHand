@@ -24,6 +24,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from freehand import network_snapshots
 from freehand.runtime import osutil
 
 TIMEOUT_S = 30
@@ -96,6 +97,8 @@ class Snapshots:
         self.git_dir = own if (own / "HEAD").exists() else store_for(workdir)
         self.index = session_dir / "snapshots.json"
         self.workdir = workdir
+        self.network = network_snapshots.remote(workdir)
+        self.unavailable: tuple[str, ...] = ()
         self.disabled: str | None = None
         self._permanent_disabled = False
         self._consecutive_timeouts = 0
@@ -147,6 +150,8 @@ class Snapshots:
         if self._ignore_case is None:
             self._ignore_case = ignores_case(self.workdir)
         case = ["-c", "core.ignorecase=true"] if self._ignore_case else []
+        if self.network and args[0] == "checkout" and (self.git_dir / "network-index.json").exists():
+            case += ["-c", "core.autocrlf=false"]
         with self._locked():
             try:
                 out = subprocess.run(
@@ -193,9 +198,17 @@ class Snapshots:
             if kept != entries:
                 self._save(kept)
 
-    def _commit(self, message: str) -> str:
+    def _commit(self, message: str, recheck=()) -> str:
         with self._locked():
             self._initialize()
+            if self.network:
+                try:
+                    result = network_snapshots.commit(self, message, ALWAYS_LEFT_OUT, MAX_FILE_BYTES, _literal,
+                                                      SnapshotError, recheck)
+                except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
+                    raise SnapshotError(f"Could not capture the network folder ({type(exc).__name__}).") from exc
+                if result:
+                    return result
             # A nested repository with no commit yet cannot be a gitlink, and `add -A` fails on it (which turned undo
             # off). It is skipped only until it has a commit, so the restore check still sees it then.
             unborn = [p for p in self._leave_out_large() if not self._has_commit(p)]
@@ -368,9 +381,9 @@ class Snapshots:
                     raise SnapshotError("Another session overlapped this turn in the same folder. Authorship is "
                                         "ambiguous; review the diff and restore individual changes in Git, or use "
                                         "separate worktrees for parallel work.")
-        now = self._commit("before safe restore")
         owned = sorted({p for e in entries for _, p in self._pairs(self._git(
             "diff", "--name-status", "--no-renames", "-z", e["commit"], e["end"]))})
+        now = self._commit("before safe restore", owned)
         trees = {c: self._tree(c, owned) for c in {now, *(e[k] for e in entries for k in ("commit", "end"))}}
         out = []
         for path in owned:
@@ -451,6 +464,8 @@ class Snapshots:
         spec = ["--", path] if path else ["--", *(f":(literal){p}" for p in paths)] if paths else []
         with self._locked():
             to = to or self._commit("now")
+            if to == commit:
+                return {"commit": commit, "to": to, "files": [], "patch": "", "cut": False}
             status = dict(reversed(pair) for pair in self._pairs(
                 self._git("diff", "--name-status", "--no-renames", "-z", commit, to, *spec)))
             files = []

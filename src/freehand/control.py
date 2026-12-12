@@ -850,12 +850,20 @@ class Controller:
     def report_changes(self, commit: str | None) -> None:
         """After a turn: which files it changed, kept in the journal so the conversation shows it again later."""
         if not commit or self.snaps.disabled:
+            if self.snaps.network and self.snaps.disabled:
+                self.emit({"type": "snapshot_warning", "message": "Network checkpoint unavailable for this turn."})
             return
         try:
             found = self.snaps.diff(commit, max_chars=0)
             self.snaps.finish(commit, found["to"])
         except SnapshotError:
+            if self.snaps.network:
+                self.emit({"type": "snapshot_warning", "message": "Network checkpoint incomplete. Undo unavailable."})
             return
+        if self.snaps.unavailable:
+            n = len(self.snaps.unavailable)
+            self.emit({"type": "snapshot_warning", "skipped": n,
+                       "message": f"Network checkpoint skipped {n} unreadable folder(s)."})
         if found["files"]:
             self.agent.journal("changes", files=found["files"][:200], commit=commit, to=found["to"])
             self.emit({"type": "changes", "files": found["files"][:200], "commit": commit, "to": found["to"]})

@@ -1668,6 +1668,11 @@ function showEvent(ev) {
     case "suggestion":
       if (!view.replaying) window.freehandSuggestions?.display(ev);
       break;
+    case "snapshot_warning":
+      toast(document.documentElement.lang.startsWith("pt") ? (ev.skipped
+        ? "Ponto de restauração parcial. Pastas sem acesso: " + ev.skipped
+        : "Ponto de restauração indisponível. Confira as alterações antes de desfazer.") : ev.message);
+      break;
     case "hello":
     case "idle":
       setState(ev.state);
