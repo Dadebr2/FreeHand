@@ -4,7 +4,7 @@ from __future__ import annotations
 import base64
 import binascii
 import contextlib
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future
 import json
 import os
 import queue
@@ -499,8 +499,7 @@ class Server:
             if directory.is_symlink() or not (directory / "config.json").is_file():
                 raise RpcError(-32602, "Session not found.")
             config = json.loads((directory / "config.json").read_text(encoding="utf-8"))
-            saved_cwd = Path(config["workdir"])
-            if str(saved_cwd) != str(cwd) and saved_cwd.resolve() != cwd:
+            if Path(config["workdir"]).resolve() != cwd:
                 raise RpcError(-32602, "cwd does not match the saved session directory.")
             old = self.sessions.get(sid)
             if old:
@@ -522,30 +521,23 @@ class Server:
             if choice:
                 overrides.update(model_lab.session_overrides(choice))
             directory = session.create(cwd, interactive=True, overrides=overrides)
-        def prepare_catalog():
+        broker = acp_mcp.Broker(directory, specs)
+        try:
             settings = session.read_settings()
+            profiles = connections.materialize(settings)["connections"]
             discover = None
             if not load:
-                # A saved session must pass the busy check before any provider request.
+                # Only the config just written by session.create can start discovery before the controller opens.
+                # A saved session must first pass the controller's busy check.
                 with contextlib.suppress(OSError, ValueError):
                     created = json.loads((directory / "config.json").read_text(encoding="utf-8"))
                     if isinstance(created, dict):
                         discover = start_catalog(created, settings)
-            return settings, discover
-
-        broker = ctl = None
-        try:
-            # Profile and catalog reads on a Windows share need not wait for the ACP lease or agent startup.
-            with ThreadPoolExecutor(max_workers=1, thread_name_prefix="freehand-acp-open") as pool:
-                pending = pool.submit(prepare_catalog)
-                broker = acp_mcp.Broker(directory, specs)
-                ctl = control.Controller(directory, cwd)
-                if ctl.locked_elsewhere():
-                    raise RpcError(-32000, "Session is running in another Freehand process.")
-                settings, discover = pending.result()
+            ctl = control.Controller(directory, cwd)
+            if ctl.locked_elsewhere():
+                raise RpcError(-32000, "Session is running in another Freehand process.")
             if load:
                 discover = start_catalog(dict(ctl.agent.cfg), settings)
-            profiles = connections.materialize(settings)["connections"]
             known = acp_mcp.servers(settings, directory)
             names = [name for name, spec in known.items() if not spec.get("_acp_removed")]
             ctl.mcp_names = names
@@ -563,11 +555,10 @@ class Server:
                 setup["_meta"] = {"freehand/modelProfile": model_lab.public_choice(choice)}
             self.sessions[directory.name] = conv
         except Exception:
-            if ctl is not None:
+            if "ctl" in locals():
                 ctl.close_background()
                 ctl.suggestions.cancel()
-            if broker is not None:
-                broker.close()
+            broker.close()
             raise
         return setup if load else {"sessionId": directory.name, **setup}
 
