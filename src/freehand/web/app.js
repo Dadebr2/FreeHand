@@ -2830,7 +2830,14 @@ async function loadOverview(cwd, current = () => true) {
   if (view.projectsShown) query.set("projects", String(view.projectsShown));
   if (view.unfolded.size) query.set("all", [...view.unfolded].filter((p) => p !== null).join("\n"));
   if (view.unfolded.has(null)) query.set("all_no_project", "1");
-  const data = await api("/api/state" + (String(query) ? `?${query}` : ""));
+  // Only an explicit refresh or navigation can supersede an in-flight sidebar request.
+  loadOverview.pending = true;
+  let data;
+  try {
+    data = await api("/api/state" + (String(query) ? `?${query}` : ""));
+  } finally {
+    if (req === loadOverview.req) loadOverview.pending = false;
+  }
   if (req !== loadOverview.req || !current()) return data;
   noticeFinished(data);
   if (view.cwd !== data.cwd) loadCommands(data.cwd);
@@ -3055,9 +3062,9 @@ function appendSessions(box, group) {
   const at = sessions.findIndex((s) => s.id === view.session);
   const count = view.unfolded.has(group.path) ? sessions.length : Math.max(SHOWN, at + 1);
   for (const s of sessions.slice(0, count)) box.append(sessionRow(s, when(s.updated)));
-  if (!group.sessions.length) {
+  if (!group.sessions.length && !group.archived) {
     const kind = group.path === null ? "conversations" : "sessions";
-    box.append(el("div", "none", group.archived ? `Only archived ${kind}` : `No ${kind} yet`));
+    box.append(el("div", "none", `No ${kind} yet`));
   }
   if (group.count > count) {
     const all = el("button", "all", `Show ${group.count - count} more`);
@@ -3074,6 +3081,12 @@ function appendSessions(box, group) {
     fewer.type = "button";
     fewer.addEventListener("click", () => { view.unfolded.delete(group.path); drawSessions(); });
     box.append(fewer);
+  }
+  if (group.archived) {
+    const archived = el("button", "all archived", `Archived sessions (${group.archived})…`);
+    archived.type = "button";
+    archived.addEventListener("click", () => showArchived(group));
+    box.append(archived);
   }
 }
 
@@ -3267,15 +3280,22 @@ function sessionMenu(id, title, flags = {}, anchor = $("more"), extra = []) {
   ];
 }
 
+async function refreshAfterMutation() {
+  if (view.filter.trim()) {
+    view.found = null;
+    find.dispatchEvent(new Event("input"));
+  }
+  await loadOverview();
+}
+
 const flagSession = guard(async (id, name, on, undone = false) => {
   const data = await api(`/api/sessions/${id}/flag`, { name, on });
   if (id === view.session) setState(data.state);
-  await loadOverview();
-  if (view.found) find.dispatchEvent(new Event("input"));     // a search showing it: found again, as it now is
   // archiving takes the session out of sight: one click brings it back, without a search for it
   toast(name === "pinned" ? (on ? "pinned to the top of the list" : "unpinned")
     : on ? "archived: out of the list, and found by search" : "back in the list",
   name === "archived" && on && !undone ? ["Undo", () => flagSession(id, name, false, true)] : null);
+  await refreshAfterMutation();
 });
 
 const renameSession = guard(async (id, title) => {
@@ -3283,7 +3303,7 @@ const renameSession = guard(async (id, title) => {
   if (!name) return;
   const data = await api(`/api/sessions/${id}/title`, { title: name });
   if (id === view.session) setState(data.state);
-  await loadOverview();
+  await refreshAfterMutation();
 });
 
 const deleteSession = guard(async (id, title) => {
@@ -3291,13 +3311,14 @@ const deleteSession = guard(async (id, title) => {
     + "Freehand's home, not erased. The files it changed stay as they are.", "Delete", { danger: true });
   if (!sure) return;
   view.deleting = id;                                 // its "deleted" event is this tab's own doing
-  await api(`/api/sessions/${id}/delete`, {});
+  try { await api(`/api/sessions/${id}/delete`, {}); }
+  catch (err) { if (view.deleting === id) view.deleting = null; throw err; }
   const wasOpen = id === view.session;
   if (wasOpen) clearSession();
-  await loadOverview();
+  await refreshAfterMutation();
   toast("moved to the trash", ["Undo", guard(async () => {
     const back = await api("/api/workbench/restore", { session: null, id });
-    await loadOverview();
+    await refreshAfterMutation();
     if (wasOpen && !view.session) await openSession(back.id);
     toast("restored");
   })]);
@@ -6292,8 +6313,9 @@ const filterSessions = () => search(true);
 $("quick").replaceChildren(icon("search"), el("span", "", "Search"), el("kbd", "", `${MOD}K`));
 $("quick").title = `Sessions, projects and actions (${MOD}K)`;
 $("quick").addEventListener("click", commandPalette);
-let searchTimer = 0;
+let searchTimer = 0, searchRevision = 0;
 find.addEventListener("input", () => {
+  const revision = ++searchRevision;
   view.filter = find.value;
   drawSessions();
   clearTimeout(searchTimer);
@@ -6302,7 +6324,7 @@ find.addEventListener("input", () => {
   searchTimer = setTimeout(async () => {
     try {
       const { hits, projects } = await api(withCwd(`/api/search?q=${encodeURIComponent(q)}`));
-      if (view.filter.trim().toLowerCase() !== q) return;      // typed on meanwhile
+      if (revision !== searchRevision || view.filter.trim().toLowerCase() !== q) return;      // typed on meanwhile
       view.found = { q, hits, projects: projects || [] };
       drawSessions();
     } catch { /* the names already shown stay */ }
@@ -6681,7 +6703,7 @@ window.FHGroups?.init({
   let last = Date.now();
   setInterval(() => {
     const working = sessionGroups(view.overview).some((p) => p.sessions.some((s) => s.busy));
-    if (document.hidden && !working) return;
+    if (loadOverview.pending || (document.hidden && !working)) return;
     if (!document.hidden && ($("sessions").contains(document.activeElement) || document.querySelector(".pop"))) return;
     if (!working && Date.now() - last < 20000) return;
     last = Date.now();

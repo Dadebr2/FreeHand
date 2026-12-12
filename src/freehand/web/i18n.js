@@ -1966,6 +1966,7 @@
     [/^Alias for (.+)$/, "Nome alternativo de $1"],
     [/^Menu of (.+)$/, "Menu de $1"],
     [/^archived · (.+)$/, "arquivada · $1"],
+    [/^Archived sessions \((\d+)\)…$/, "Sessões arquivadas ($1)…"],
     [/^Archived in (.+)$/, "Arquivadas em $1"],
     [/^(\d+) of (\d+) skills · Codex reported (\d+) discovery errors$/,
       "$1 de $2 habilidades · erros de busca no Codex: $3"],
