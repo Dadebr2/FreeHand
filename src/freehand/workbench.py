@@ -515,6 +515,9 @@ class Workbench:
             return self._post(action, data)
 
     def _post(self, action: str, data: dict) -> dict:
+        if action == "groups":
+            from freehand import conversation_groups
+            return conversation_groups.handle(self.hub, data)
         if action in ("connection", "connection-models"):
             from freehand import connections
             if action == "connection-models":
