@@ -438,7 +438,9 @@ class Snapshots:
         texts = [self._text(v) for v in (ours, base, theirs)]
         if any(t is None for t in texts):
             return None
-        with tempfile.TemporaryDirectory(prefix="freehand-merge-") as tmp:
+        # A redirected TEMP can be a share that rejects Windows private-directory ACLs.
+        private = self.git_dir if self.network else None
+        with tempfile.TemporaryDirectory(prefix="freehand-merge-", dir=private) as tmp:
             names = []
             for name, data in zip(("current", "turn-end", "turn-start"), texts):
                 (Path(tmp) / name).write_bytes(data)

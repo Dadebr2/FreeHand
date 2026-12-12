@@ -1,10 +1,12 @@
 """Network snapshot regression tests. Use temporary work trees, never a real network share."""
+import os
+import tempfile
 from pathlib import Path
 
 import pytest
 
 from freehand import network_snapshots as network
-from freehand.snapshots import MAX_FILE_BYTES, Snapshots, SnapshotError
+from freehand.snapshots import MAX_FILE_BYTES, SnapshotConflict, Snapshots, SnapshotError
 
 
 @pytest.fixture
@@ -114,3 +116,20 @@ def test_read_failure_keeps_last_checkpoint(repo, monkeypatch):
 def test_remote_special_layout_uses_native_git(repo):
     (repo.workdir / ".gitattributes").write_text("*.txt text\n")
     assert network._scan(repo.workdir, set()) is None
+
+
+def test_undo_detects_same_metadata_conflict_without_shared_temp(repo, monkeypatch):
+    path = repo.workdir / "hello"
+    path.write_bytes(b"before")
+    head = repo.checkpoint("edit")
+    path.write_bytes(b"after")
+    end = repo.diff(head)["to"]
+    repo.finish(head, end)
+    stamp = path.stat()
+    path.write_bytes(b"other")
+    os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    monkeypatch.setattr(tempfile, "tempdir", str(repo.workdir / "missing-temp"))
+    with pytest.raises(SnapshotConflict):
+        repo.undo(require_end=True)
+    assert path.read_bytes() == b"other"
+    assert repo.entries()[-1]["commit"] == head
