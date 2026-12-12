@@ -18,8 +18,8 @@ Examples / Exemplos:
   `/handoff send TARGET_SESSION_ID {"summary":"Ready","status":"Tests passed","tasks":["Review the fix"]}`
 - Schedules / Agendamentos:
   `/automate preview daily 08:30 --tz America/Sao_Paulo -- Write a vocabulary exercise.`
-- Browser / Navegador: `/browser open https://example.com/`
-- Research / Pesquisa: `/research What is this domain for? -- https://example.com/`
+- Browser / Navegador: `/browser open https://www.iana.org/help/example-domains`
+- Research / Pesquisa: `/research What are example domains for? -- https://www.iana.org/help/example-domains`
 
 Replace `REVIEWER_ID` with a different model from the same connection, and use actual scope and evidence suitable for
 that provider. For handoff, use another session in the same project and the exact IDs. The dialog shows the current

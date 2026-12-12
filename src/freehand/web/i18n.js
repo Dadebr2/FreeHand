@@ -511,6 +511,66 @@
   );
   // Português do Brasil: static controls plus text returned by the panel helpers.
   const ptBR = {
+    "Read public HTTPS pages locally · /browser open URL":
+      "Ler páginas HTTPS públicas · /browser open URL",
+    "Synthesize supplied URLs with verified excerpts · /research question -- URL [URL ...]":
+      "Pedir uma síntese ao modelo com trechos conferidos · /research pergunta -- URL",
+    "Preview and manage local scheduled prompts while Desktop runs · /automate help":
+      "Preparar e gerenciar tarefas agendadas · /automate help",
+    "Set and track the steps for this conversation · /plan help":
+      "Organizar as etapas da conversa · /plan help",
+    "Define criteria, work on a goal and verify evidence · /goal help":
+      "Definir uma meta, executá-la e registrar evidências · /goal help",
+    "Pass an explicit summary to another local conversation in this project":
+      "Passar um resumo para outra conversa local deste projeto",
+    "Save workspace files or list saved checkpoints with --list":
+      "Salvar arquivos ou listar pontos de restauração com --list",
+    "Preview a checkpoint by ID, then add --apply to restore":
+      "Conferir alterações antes de restaurar com --apply",
+    "Manage background commands · start, status, output, cancel":
+      "Gerenciar comandos em segundo plano",
+    "Check staged text and Git identity · --outgoing checks local commits":
+      "Conferir a identidade do Git e o conteúdo preparado para publicação",
+    "Estimate current context by category":
+      "Estimar o uso de contexto por categoria",
+    "Summarize older messages using the current model":
+      "Pedir ao modelo um resumo das mensagens antigas",
+    "Local diagnostics · /doctor --live refreshes the model list":
+      "Diagnóstico local · /doctor --live atualiza o catálogo",
+    "Save a note for this folder, or use --global":
+      "Salvar uma nota da pasta ou usar --global",
+    "Find saved notes by keyword":
+      "Buscar notas por palavra-chave",
+    "Inspect compatible skill bundles or edit local skills":
+      "Inspecionar pacotes de skills ou editar skills locais",
+    "Search local history or manage notes, proposals and recall preferences":
+      "Buscar no histórico e gerenciar notas e preferências",
+    "Remove a saved note by number":
+      "Remover uma nota pelo número",
+    "Parallel workers · /swarm [2-4] goal or /swarm --async [--tools] goal":
+      "Usar agentes em paralelo · /swarm [2-4] tarefa ou /swarm --async [--tools] tarefa",
+    "Compare models, check usage and configure project profiles · /model-lab help":
+      "Comparar modelos, conferir o uso e configurar perfis · /model-lab help",
+    "Manage reusable teams · list, save, delete":
+      "Gerenciar equipes reutilizáveis",
+    "Usage, cache, speed, cost and context edits":
+      "Ver uso, cache, velocidade, custos e edições do contexto",
+    "prepare a plan, goal, review, handoff, schedule or research":
+      "Montar o comando em Ações guiadas",
+    "edit and import private skills":
+      "Editar e importar skills privadas",
+    "search history and manage memory":
+      "Pesquisar o histórico e gerenciar a memória",
+    "test models and manage project profiles":
+      "Testar modelos e gerenciar perfis do projeto",
+    "monitor workers and manage teams":
+      "Acompanhar agentes e gerenciar equipes",
+    "manage this session's background commands":
+      "Gerenciar comandos em segundo plano nesta conversa",
+    "Send this command directly, without attachments or queuing.":
+      "Envie o comando diretamente, sem anexos nem fila.",
+    "Use this command without attachments or queuing, when the session is idle.":
+      "Envie o comando sem anexos e sem fila quando a conversa estiver livre.",
     "Codex Skills Center": "Central de habilidades do Codex",
     "working": "em andamento",
     "finished since you last looked": "concluída desde a última vez que você olhou",

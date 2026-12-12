@@ -4474,6 +4474,12 @@ function copyLast() {
   else toast("nothing to copy yet");
 }
 
+function commandHelp(command) {
+  if (command.kind === "local") return command.description;
+  const destination = document.documentElement.lang.startsWith("pt") ? "enviado ao modelo" : "sent to the model";
+  return command.description + " (" + destination + ")";
+}
+
 function help() {
   openDialog((box, done) => {
     box.append(el("h2", "", "Keys and commands"));
@@ -4487,7 +4493,7 @@ function help() {
                   ...(desktop ? [[`${MOD}F`, "find in this conversation"]] : []),
                   ["@", "mention a file"], ["!command", "run in your own shell and share it"],
                   ["!!command", "run without sharing"], ...COMMANDS.map(([k, d]) => [k, d]),
-                  ...view.commands.map((c) => [`/${c.name}`, `${c.description} (sent to the model)`])];
+                  ...view.commands.map((c) => [`/${c.name}`, commandHelp(c)])];
     for (const [key, detail] of rows) {
       const row = el("button");
       row.type = "button";

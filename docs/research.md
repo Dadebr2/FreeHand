@@ -15,8 +15,8 @@ authenticated FreeHand session; neither is a tool the model can call.
 | /browser clear | Forget the current page. |
 | /research &lt;question&gt; -- &lt;https-url&gt; [&lt;https-url&gt; ...] | Synthesize up to five URLs. |
 
-For example, enter **/browser open https://example.com/**, then **/browser links**. Or enter
-**/research What is this domain for? -- https://example.com/**. The two hyphens separate your question from its URLs.
+For example, enter **/browser open https://www.iana.org/help/example-domains**, then **/browser links**. Or enter
+**/research What are example domains for? -- https://www.iana.org/help/example-domains**. The two hyphens separate your question from its URLs.
 You choose the sites; no search service receives the question. Enter public sources only. Addresses (including query
 strings) go to their destination; avoid links that contain access tokens, personal data, or other confidential
 information.

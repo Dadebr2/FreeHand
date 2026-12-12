@@ -44,8 +44,8 @@ por você. Para devolver um critério à lista de pendências, use `/goal reopen
 | Trabalhar com contexto menor | Verifique `/budget`. Use `/compact` para pedir ao modelo um resumo do histórico. Em `/memories`, selecione recuperação manual se quiser escolher as notas a cada uso. |
 | Instalar uma skill | Em `/extensions`, revise o conteúdo e os anexos antes de importar. A importação mantém a invocação explícita por padrão. O instalador não inclui skills ou configurações pessoais. |
 | Salvar ou recuperar arquivos | `/checkpoint antes do teste` salva os arquivos. `/rollback ID` mostra uma prévia. A restauração exige uma segunda ação com `--apply`. |
-| Consultar uma página pública | `/browser open https://example.com/` lê texto e links. Use `/browser links` para ver os destinos disponíveis. |
-| Pesquisar nas fontes escolhidas | `/research Para que serve este domínio? -- https://example.com/` envia a pergunta e trechos ao modelo. A conferência das citações verifica a correspondência textual. Avalie se a fonte sustenta a conclusão. |
+| Consultar uma página pública | `/browser open https://www.iana.org/help/example-domains` lê texto e links. Use `/browser links` para ver os destinos disponíveis. |
+| Pesquisar nas fontes escolhidas | `/research Para que servem os domínios de exemplo? -- https://www.iana.org/help/example-domains` envia a pergunta e trechos ao modelo. A conferência das citações verifica a correspondência textual. Avalie se a fonte sustenta a conclusão. |
 | Preparar um agendamento | `/automate preview daily 08:30 --tz America/Sao_Paulo -- Sugira uma palavra do dia.` Só a confirmação na mesma conversa e pasta ativa a tarefa. Acompanhe com `/automate status`. |
 | Diagnosticar o serviço | `/doctor` consulta o estado local. `/doctor --live` também atualiza o catálogo. |
 

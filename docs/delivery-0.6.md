@@ -38,6 +38,7 @@ A development commit does not indicate that a release is ready.
 | [CP11](https://github.com/Dadebr2/FreeHand/commit/fc68be6) | HTTPS reader, cited research and shared usage |
 | [CP12](https://github.com/Dadebr2/FreeHand/commit/3fcb468) | Guided actions, preservation of drafts and attachments |
 | [CP13](https://github.com/Dadebr2/FreeHand/commit/908a992) | Windows sharing conflicts on session reads and OAuth checkbox layout |
-| CP14 | [0.6 candidate guide in Portuguese](guia-0.6.md) and aligned package versions |
+| [CP14](https://github.com/Dadebr2/FreeHand/commit/d9543fe) | [0.6 candidate guide in Portuguese](guia-0.6.md) and aligned package versions |
+| CP15 | Local command help, Portuguese descriptions and tested public research example |
 
 The [Windows workflow](https://github.com/Dadebr2/FreeHand/actions/workflows/windows-installer.yml) records the tested commit, results and packaging checks. Each release identifies its source commit and includes checksums for manual downloads. A published preview is never overwritten.

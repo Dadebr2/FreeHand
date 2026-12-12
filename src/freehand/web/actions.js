@@ -111,7 +111,7 @@
   const spec = (label, head, fields = [], tail = () => "", help) => ({ label, head, fields, tail, help });
   const stepExample = sample("Reproduce the failure", "Reproduzir a falha");
   const stepsExample = sample("Reproduce the failure\nFix the parser", "Reproduzir a falha\nCorrigir o parser");
-  const urlExample = same("https://example.com/");
+  const urlExample = same("https://www.iana.org/help/example-domains");
   const stepNumber = token("stepNumber", indexPattern, same("1–20"));
   const criterion = token("criterion", indexPattern, same("1–20"));
   const source = token("source", sessionPattern);
@@ -230,7 +230,7 @@
       spec("clear", "/browser clear"),
     ],
     research: [spec("synthesize", "/research", [
-      area("question", 2000, sample("What is this domain for?", "Para que serve este domínio?"), { check: value =>
+      area("question", 2000, sample("What are example domains for?", "Para que servem os domínios de exemplo?"), { check: value =>
         /(?:^|\s)--(?:\s|$)/u.test(value) ? "questionSplit" : "" }),
       field("urls", { multiline: true, urls: true, example: urlExample }),
     ], v => v.question + " -- " + v.urls.join(" "), "researchHelp")],

@@ -256,7 +256,7 @@ test("browser and research keep public URLs as text and reject bad URL and separ
   const h = harness();
   h.action("Browser", "Open a page");
   h.button("Use example").click();
-  assert.equal(h.preview(), "/browser open https://example.com/");
+  assert.equal(h.preview(), "/browser open https://www.iana.org/help/example-domains");
   for (const url of ["https://u@example.com/", "https://@example.com/", "https://example.com:8080/",
     "http://example.com/", "https:///example.com/", "https://example.com/%zz", "https://example.com/ x"]) {
     h.label("Public HTTPS URL").set(url);
@@ -276,15 +276,15 @@ test("browser and research keep public URLs as text and reject bad URL and separ
   assert.equal(h.preview(), "/browser find Example Domain");
   h.select("Action", "Read up to five pages");
   h.button("Use example").click();
-  assert.equal(h.preview(), "/browser crawl https://example.com/");
+  assert.equal(h.preview(), "/browser crawl https://www.iana.org/help/example-domains");
   h.select("Action", "Clear the current page");
   assert.equal(h.preview(), "/browser clear");
   h.action("Research", "Synthesize sources");
   h.button("Use example").click();
-  assert.equal(h.preview(), "/research What is this domain for? -- https://example.com/");
+  assert.equal(h.preview(), "/research What are example domains for? -- https://www.iana.org/help/example-domains");
   const urls = h.label("Public HTTPS URLs (one per line)");
   urls.set("https://example.com/\nhttps://example.org/?x=a%20b");
-  assert.equal(h.preview(), "/research What is this domain for? -- https://example.com/ https://example.org/?x=a%20b");
+  assert.equal(h.preview(), "/research What are example domains for? -- https://example.com/ https://example.org/?x=a%20b");
   h.label("Research question").set("what -- now?");
   assert.equal(h.preview(), "");
   h.label("Research question").set("What changed?");
@@ -296,7 +296,7 @@ test("PT-BR uses local labels and examples while drafting the same command synta
   const h = harness("pt-BR");
   h.select("Módulo", "Pesquisa");
   h.button("Usar exemplo").click();
-  const expected = "/research Para que serve este domínio? -- https://example.com/";
+  const expected = "/research Para que servem os domínios de exemplo? -- https://www.iana.org/help/example-domains";
   assert.equal(h.label("Rascunho do comando").value, expected);
   assert.deepEqual(h.attempts, []);
   h.button("Inserir como rascunho").click();

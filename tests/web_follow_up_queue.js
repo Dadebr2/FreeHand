@@ -127,3 +127,13 @@ test("local actions cannot accidentally include file text or be sent in queue mo
     assert.equal(e.input.value, "/" + name + " status");
   }
 });
+
+test("command help distinguishes local handling from message expansion in both languages", () => {
+  const host = { document: { documentElement: { lang: "pt-BR" } } };
+  vm.runInNewContext(app.slice(app.indexOf("function commandHelp("), app.indexOf("function help()")), host);
+  assert.equal(host.commandHelp({ kind: "local", description: "Plan" }), "Plan");
+  assert.equal(host.commandHelp({ kind: "skill", description: "Example" }), "Example (enviado ao modelo)");
+  host.document.documentElement.lang = "en";
+  assert.equal(host.commandHelp({ kind: "local", description: "Status" }), "Status");
+  assert.equal(host.commandHelp({ kind: "builtin", description: "Review" }), "Review (sent to the model)");
+});
