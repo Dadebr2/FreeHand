@@ -1,0 +1,48 @@
+.primary-nav .fg-tools { display: flex; align-items: center; gap: 4px; }
+.primary-nav #groups { flex: 1; min-width: 0; }
+#group-list { padding: 0 2px 12px; }
+.fg-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#group-list .fg-bar { flex-wrap: nowrap; gap: 3px; padding: 0 6px; color: var(--soft); border-radius: 8px; }
+#group-list button { font: inherit; text-align: left; color: inherit; border-radius: 7px; padding: 6px 4px; }
+#group-list .fg-name, #group-list .fg-member { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+#group-list .fg-name { flex: 1; font-size: 13px; font-weight: 600; }
+#group-list .fg-fold { min-width: 20px; text-align: center; }
+#group-list .fg-branch { margin: 0 0 4px 15px; padding-left: 5px; border-left: 1px solid var(--hair); }
+#group-list .fg-incoming { flex: none; color: var(--accent); font-size: 12px; }
+#group-list .fg-member { flex: 1; min-width: 0; display: block; padding: 5px; color: var(--soft); font-size: 13px; }
+#group-list .fg-member span { margin: 0 8px 0 2px; font-size: 9px; color: var(--muted); }
+#group-list .fg-member .fg-running { color: var(--accent); }
+#group-list .fg-current, #group-list button:hover { background: var(--press); }
+#group-list .fg-over { box-shadow: inset 0 0 0 2px var(--accent); }
+dialog.fh-groups { padding: 0; width: min(700px, 94vw); max-height: 86vh; overflow: hidden; }
+dialog.fh-groups[open] { display: flex; flex-direction: column; }
+.fh-groups > .fg-bar { padding: 9px 18px; border-bottom: 1px solid var(--hair); color: var(--muted);
+  letter-spacing: .1em; font-weight: 600; justify-content: space-between; }
+.fh-groups .fg-content { display: grid; align-content: start; gap: 14px; padding: 22px; overflow: auto;
+  overflow-wrap: anywhere; font-size: 14px; }
+.fh-groups h2 { font-size: 21px; letter-spacing: -.025em; margin: 0; }
+.fh-groups article { padding: 16px; border: 1px solid var(--hair); background: var(--bg); border-radius: 14px; }
+.fh-groups p { line-height: 1.5; font-size: 13px; }
+.fh-groups article > .fg-bar:last-child { margin-top: 14px; }
+.fh-groups strong { flex: 1; font-weight: 600; }
+.fh-groups progress { width: 100%; height: 6px; accent-color: var(--accent); }
+.fh-groups button, .fh-groups select { border-radius: 8px; background: var(--fill); padding: 7px 11px;
+  color: var(--ink); font-size: 13px; text-align: left; max-width: 100%; border: 1px solid transparent; }
+.fh-groups option { color: var(--ink); background: var(--raised); }
+.fh-groups button:hover { background: var(--press); border-color: var(--hair); }
+.fh-groups .fg-primary { color: var(--bg); background: var(--ink); font-weight: 550; }
+.fh-groups .fg-primary:hover { background: var(--soft); }
+.fh-groups .fg-close { font-size: 20px; padding: 2px 8px; background: transparent; }
+.fh-groups .fg-field { display: grid; gap: 6px; min-width: 0; font-weight: 500; }
+.fh-groups textarea { min-height: 110px; width: 100%; font: inherit; font-weight: 400; resize: vertical; }
+.fh-groups .fg-task { white-space: pre-wrap; line-height: 1.5; }
+.fh-groups .fg-state, .fh-groups .fg-lead { font-size: 12px; color: var(--muted); }
+.fh-groups .fg-lead { background: var(--select); color: var(--violet); padding: 3px 8px; border-radius: 7px; }
+.fh-groups .fg-ok { color: var(--ok); }
+.fh-groups .fg-error, .fh-groups .fg-danger { color: var(--red); }
+.fh-groups .fg-error:not(:empty) { padding: 12px 20px; }
+.fh-groups .fg-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 13px 0; }
+.fh-groups .fg-pick small { color: var(--muted); margin-left: auto; }
+.fh-groups .fg-pick input { accent-color: var(--accent); }
+.fh-groups .fg-choice { padding: 13px; }
+.fh-groups .fg-content > .fg-bar:nth-child(2) { justify-content: space-between; }

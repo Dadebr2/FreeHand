@@ -72,7 +72,7 @@ FILES_MAX = 20000              # files looked through for an @ mention
 MAX_LISTED = 60                                   # projects in the sidebar, and sessions sent for each, at first
 PICTURE = re.compile(r"\d{4}\.(png|jpg|gif|webp)")    # an image kept with a session (export.store_image)
 # the page's own slash commands: a command file or skill of the same name does not take their place
-PAGE_COMMANDS = ("actions", "extensions", "memories", "lab", "teams", "jobs", "new", "model", "effort", "diff", "undo",
+PAGE_COMMANDS = ("groups", "appearance", "performance", "actions", "extensions", "memories", "lab", "teams", "jobs", "new", "model", "effort", "diff", "undo",
                  "rewind", "context", "rename", "export", "copy", "mcp", "skills", "login", "settings", "help",
                  "pin", "archive")
 SETTINGS = {"show_thinking": (None, "titles", "full", "off"), "web_theme": (None, "system", "light", "dark"),
@@ -989,6 +989,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(502, f"{parts[2]}: {exc}") from None
             self.json({"tools": [{"name": t["name"], "description": str(t.get("description") or "").strip()[:400]}
                                  for t in tools]})
+        elif len(parts) == 4 and parts[:2] == ["api", "sessions"] and parts[3] == "performance":
+            from freehand.performance_panel import read_journal_timings
+
+            self.json(read_journal_timings(hub.controller(parts[2]).dir))
         elif len(parts) == 3 and parts[:2] == ["api", "sessions"]:
             c = hub.controller(parts[2])
             self.json({"state": c.state(), "history": history(c.dir),

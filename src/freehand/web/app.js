@@ -434,6 +434,7 @@ function fitEffort(effort, offered) {
 }
 
 function applyTheme(theme = "dark") {
+  if (window.FHAppearance) return window.FHAppearance.setBaseTheme(theme);
   if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
   else delete document.documentElement.dataset.theme;
 }
@@ -2430,8 +2431,9 @@ function commandPalette() {
           label: s.title || "(no title)", detail: s.project || "No project", line: found ? s.line : "",
           run: () => guard(openSession)(s.id),
         }))],
-        ["Projects", (found ? found.projects : projects.filter((p) => matches(p.name))).filter((p) => !p.missing)
-          .slice(0, 20).map((p) => ({ label: p.name, detail: short(p.path), run: () => guard(openFolder)(p.path) }))],
+        ["Grupos", window.FHGroups?.matches(q) || []],
+        ["Projects", matchedProjects(found, projects, q)
+          .slice(0, 20).map((p) => ({ label: projectAlias(p), detail: short(p.path), run: () => guard(openFolder)(p.path) }))],
         ["Actions", [
           ...(matches("Filter sessions") ? [{ label: "Filter sessions", detail: "Search in the sidebar",
             run: filterSessions }] : []),
@@ -2615,6 +2617,7 @@ function setStopping(on) {
 }
 function setState(state) {
   view.state = state;
+  window.FHPerformance?.update({ sessionKey: view.session, active: true });
   window.FreehandInsights?.update(view.session, state, api);
   if (syncModels() && state) prefetchModels();
   syncWaiting(state);
@@ -2840,6 +2843,7 @@ async function loadOverview(cwd, current = () => true) {
   syncModels();
   const moved = view.cwd !== data.cwd;
   view.cwd = data.cwd;
+  window.FHAppearance?.apply(view.cwd);
   if (moved) queueMicrotask(() => dispatchEvent(new Event("freehand-state")));
   if (!view.models) prefetchModels();               // so the model picker opens with its list
   try { localStorage.setItem("freehand.cwd", data.cwd); } catch { /* not kept */ }
@@ -2966,6 +2970,8 @@ function sessionRow(s, meta) {
     closeMenus();
     popMenu(more, sessionMenu(s.id, s.title, s, more));
   });
+  row.draggable = true;
+  row.addEventListener("dragstart", event => event.dataTransfer.setData("application/x-freehand-session", s.id));
   row.title = s.title || "";                          // the whole name, where the row cuts it
   row.dataset.i18nIgnoreTitle = "";
   row.addEventListener("keydown", (event) => {
@@ -2998,6 +3004,7 @@ function projectHead(p, open) {
   };
   tool("more", "Project menu", (button) => popMenu(button, [
     ...(p.missing ? [] : [["New conversation here", () => openFolder(p.path)]]),
+    ["Nome e cor…", () => window.FHAppearance.rename(p.path, p.name)],
     ["Copy its path", () => copy(p.path, "path copied")],
     ...(p.archived ? [[`Archived sessions (${p.archived})…`, () => showArchived(p)]] : []),
     "-", ["Remove from the sidebar", () => removeProject(p)],
@@ -3007,7 +3014,8 @@ function projectHead(p, open) {
   // a closed folder for a folded project, an open one for a project whose conversations show
   const mark = icon(open ? "folderOpen" : "folder");
   mark.classList.add("fold-mark");
-  const name = el("span", "name", p.name);
+  mark.style.color = window.FHAppearance?.color(p.path) || "";
+  const name = el("span", "name", projectAlias(p));
   name.dataset.i18nIgnore = "";
   head.append(mark, name, tools);
   // folded, a project still says that a conversation in it is working, or has finished since it was looked at:
@@ -3083,6 +3091,7 @@ function drawSessions() {
 }
 
 function drawSessionLists() {
+  window.FHGroups?.sidebar();
   const conversations = $("conversation-list"), list = $("project-list"), results = $("session-search");
   const pinnedList = $("pinned-list");
   pinnedList.replaceChildren();
@@ -3102,13 +3111,13 @@ function drawSessionLists() {
   const projects = view.overview?.projects || [];
   if (q) {                                            // search spans both lists, including their archived sessions
     const found = view.found && view.found.q === q ? view.found : null;
-    const named = found ? found.projects : projects.filter((p) => p.name.toLowerCase().includes(q) && !p.missing);
+    const named = matchedProjects(found, projects, q);
     for (const p of named) {
       const row = el("div", "row project");
       row.setAttribute("role", "button");
       row.tabIndex = 0;
       row.title = short(p.path);
-      row.append(icon("chev"), el("span", "name", p.name), el("span", "meta", plural(p.count || 0, "session")));
+      row.append(icon("chev"), el("span", "name", projectAlias(p)), el("span", "meta", plural(p.count || 0, "session")));
       const go = () => { search(false); openFolder(p.path); };
       row.addEventListener("click", go);
       row.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); go(); } });
@@ -3244,6 +3253,7 @@ const showArchived = guard(async (p) => {
 function sessionMenu(id, title, flags = {}, anchor = $("more"), extra = []) {
   return [
     ["Rename", () => renameSession(id, title)],
+    ["Adicionar ao grupo…", guard(() => window.FHGroups.open(null, id))],
     ...(flags.archived ? [] : [[flags.pinned ? "Unpin" : "Pin to the top", () => flagSession(id, "pinned",
                                                                                          !flags.pinned)]]),
     [flags.archived ? "Unarchive" : "Archive", () => flagSession(id, "archived", !flags.archived)],
@@ -3390,7 +3400,7 @@ function pickProject(anchor) {
   });
   const draw = () => {
     const q = search.value.trim().toLowerCase();
-    shown = projects.filter((p) => !q || `${p.name} ${p.path || ""}`.toLowerCase().includes(q));
+    shown = projects.filter((p) => !q || `${projectAlias(p)} ${p.name} ${p.path || ""}`.toLowerCase().includes(q));
     list.replaceChildren();
     shown.forEach((p, i) => {
       const current = p.path === view.cwd;
@@ -3401,7 +3411,7 @@ function pickProject(anchor) {
       row.setAttribute("aria-selected", String(current));
       row.title = p.path === null ? "Each conversation has its own local folder" : p.path;
       const text = el("span", "project-text");
-      text.append(el("span", "menu-label", p.path === null ? "Conversation" : p.name),
+      text.append(el("span", "menu-label", p.path === null ? "Conversation" : projectAlias(p)),
                   el("span", "overview-hint", p.path === null ? "Its own folder" : short(p.path)));
       row.append(icon("folder"), text);
       if (current) row.append(icon("check"));
@@ -3455,6 +3465,7 @@ let sessionLoad = 0;
 let sessionReady = null;
 
 function stopListening() {
+  window.FHPerformance?.update({ sessionKey: view.session, reset: true });
   window.FreehandTeams?.close();
   if (typeof document !== "undefined") {
     const selector = "dialog.fh-memory-center, dialog.fh-model-lab, dialog.fh-extensions, dialog.fh-actions";
@@ -3638,6 +3649,7 @@ async function openSession(id, carry = false) {
         return;
       }
       const ev = JSON.parse(message.data);
+      if (greeted && ev.type !== "hello") window.FHPerformance?.update({ sessionKey: id, event: ev });
       if (typeof notice === "function" && view.reconnecting) { view.reconnecting = false; notice(""); }
       if (ev.type === "hello" && greeted) {
         if (ev.resumed) {                             // server replayed missed events via Last-Event-ID
@@ -3653,6 +3665,7 @@ async function openSession(id, carry = false) {
       ready();
     };
     stream.onerror = () => {
+      if (current() && view.stream === stream) window.FHPerformance?.update({ sessionKey: id, reset: true });
       if (greeted && current() && view.stream === stream && typeof notice === "function") {
         view.reconnecting = true;
         notice("Connection interrupted — reconnecting…");
@@ -4342,6 +4355,9 @@ async function openTeams() {
 }
 
 const COMMANDS = [
+  ["/groups", "abrir grupos", guard(() => window.FHGroups.open())],
+  ["/appearance", "personalizar a aparência", () => window.FHAppearance.open()],
+  ["/performance", "ver desempenho da sessão", guard(openPerformance)],
   ["/actions", "prepare a plan, goal, review, handoff, schedule or research", guard(openGuidedActions)],
   ["/extensions", "edit and import private skills", guard(openExtensions)],
   ["/memories", "search history and manage memory", guard(openMemoryCenter)],
@@ -4379,6 +4395,11 @@ function runCommand(text) {
   const name = text.split(/\s/)[0];
   const found = COMMANDS.find((c) => c[0] === name.toLowerCase());
   if (["/memories", "/extensions"].includes(found?.[0]) && name !== text.trim()) return "message";
+  if (["/groups", "/appearance", "/performance"].includes(found?.[0]) &&
+      (name !== text.trim() || view.images.length || view.files.length || pendingAttachments().length)) {
+    notice("Use " + name + " sem argumentos nem anexos.");
+    return "unknown";
+  }
   if (found?.[0] === "/actions" && (name !== text.trim() || view.images.length || view.files.length)) {
     notice(document.documentElement.lang.startsWith("pt")
       ? "Use /actions sem argumentos nem anexos." : "Use /actions without arguments or attachments.");
@@ -6582,6 +6603,60 @@ window.addEventListener("hashchange", () => {
   if (id && id !== view.session) openSession(id).catch(missing);
   else if (!id && view.session) clearSession();
 });
+
+function matchedProjects(found, projects, q) {
+  const candidates = found ? found.projects : projects.filter(p => p.name.toLowerCase().includes(q));
+  const aliases = projects.filter(p => projectAlias(p).toLowerCase().includes(q));
+  return [...new Map([...candidates, ...aliases].filter(p => !p.missing && p.path).map(p => [p.path, p])).values()];
+}
+
+$("open-appearance").onclick = () => window.FHAppearance.open();
+$("open-timing").onclick = guard(openPerformance);
+
+function projectAlias(p) {
+  return window.FHAppearance?.name(p.path, p.name) || p.name;
+}
+
+async function openPerformance() {
+  const sessionKey = view.session;
+  const panel = window.FHPerformance;
+  if (!panel) return;
+  panel.update({ sessionKey, active: true });
+  panel.open();
+  if (sessionKey) {
+    const journal = await api(at("performance"));
+    if (sessionKey === view.session) panel.update({ sessionKey, journal });
+  }
+}
+
+window.addEventListener("fh-appearance", () => drawSessions());
+window.FHGroups?.init({
+  api, toast, filter: () => view.filter, folder: () => view.cwd, current: () => view.session,
+  sessions: () => sessionGroups(view.overview).flatMap(p => p.sessions),
+  visit: openSession, refresh: () => loadOverview(),
+  async create(title) {
+    const id = await createSession();
+    if (id) {
+      await api(`/api/sessions/${id}/title`, { title });
+      await loadOverview();
+    }
+    return id;
+  },
+  async flag(id, name, on) {
+    const { state } = await api(`/api/sessions/${id}/flag`, { name, on });
+    if (id === view.session) setState(state);
+  },
+  insert(id, text) {
+    if (id !== view.session || view.sending || input.disabled || view.editing ||
+        /^[!/]/.test(input.value.trimStart())) {
+      throw new Error("O rascunho não está disponível ou contém um comando. A entrega continua no grupo.");
+    }
+    setInput(input.value + (input.value ? "\n\n" : "") + text);
+    grow();
+    toast("Rascunho preparado. Revise antes de enviar.");
+  },
+});
+
 
 (async function start() {
   const initialLoad = sessionLoad;

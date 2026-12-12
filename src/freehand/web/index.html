@@ -34,11 +34,17 @@
       <button id="quick" class="nav-action" type="button" title="Quick switcher" aria-label="Quick switcher"></button>
       <button id="inbox" class="nav-action" type="button" title="Activity: running, failed and unread conversations"
               aria-label="Activity"><span>Activity</span></button>
+      <div class="fg-tools" data-i18n-ignore>
+        <button id="groups" class="nav-action" type="button"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 7V4h7l2 3h9v12H3z M8 12h8 M12 12v4"/></svg><span>Grupos</span></button>
+        <button id="open-timing" class="icon" type="button" title="Desempenho" aria-label="Desempenho"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 18h18 M5 14v-3 M12 14V4 M19 14V8"/></svg></button>
+        <button id="open-appearance" class="icon" type="button" title="Aparência" aria-label="Aparência"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 0 0 0 18c4 0-2-6 3-6h2a5 5 0 0 0 4-5c0-4-5-7-9-7z M8 10v1 M12 7v1 M16 9v1"/></svg></button>
+      </div>
     </nav>
     <label class="find" hidden><span class="sr">Search sessions</span>
       <input id="find" type="search" placeholder="Search sessions" autocomplete="off" spellcheck="false">
     </label>
     <nav id="sessions" aria-label="Sessions">
+      <div id="group-list" data-i18n-ignore hidden></div>
       <section id="pinned" aria-labelledby="pinned-heading" hidden>
         <div class="side-head"><h2 id="pinned-heading">Pinned</h2></div>
         <div id="pinned-list"></div>
@@ -155,6 +161,12 @@
 <script src="/teams.js"></script>
 <link rel="stylesheet" href="/actions.css">
 <script src="/actions.js"></script>
+<link rel="stylesheet" href="/groups.css">
+<script src="/groups.js"></script>
+<link rel="stylesheet" href="/appearance.css">
+<script src="/appearance.js"></script>
+<link rel="stylesheet" href="/performance-panel.css">
+<script src="/performance-panel.js"></script>
 <script src="/app.js"></script>
 <script src="/suggestions.js"></script>
 <script src="/i18n.js"></script>
