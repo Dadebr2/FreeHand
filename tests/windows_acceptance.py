@@ -62,6 +62,9 @@ def check_acp(launcher, env, project, version):
             assert json.loads(local("/memories overview"))["notes"][0]["scope"] == "session"
             assert "connections" in json.loads(local("/model-lab overview"))
             assert json.loads(local("/swarm list")) == []
+            assert "Check the build" in local("/plan add Check the build")
+            assert "Check the build" in local("/plan status")
+            assert "No goal" in local("/goal status")
         finally:
             child.stdin.close()
             try:

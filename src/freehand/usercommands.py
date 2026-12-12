@@ -17,6 +17,9 @@ from freehand.runtime import auth
 
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
 LOCAL = {
+    "plan": "Set and track the steps for this conversation · /plan help",
+    "goal": "Define criteria, work on a goal and verify evidence · /goal help",
+    "handoff": "Pass an explicit summary to another local conversation in this project",
     "checkpoint": "Save workspace files or list saved checkpoints with --list",
     "rollback": "Preview a checkpoint by ID, then add --apply to restore",
     "jobs": "Manage background commands · start, status, output, cancel",
@@ -85,8 +88,15 @@ def available(cwd: Path, project: bool = True, taken: Any = ()) -> list[dict[str
     return sorted((c for c in found.values() if c["name"] not in gone), key=lambda c: c["name"])
 
 
+def independent_review(text):
+    words = text.split(maxsplit=2)
+    return len(words) >= 2 and words[0].lower() == "/review" and words[1] == "--independent"
+
+
 def expand(cwd: Path, text: str, project: bool = True, taken: Any = ()) -> str | None:
     """The message a `/name words` stands for, or None when no such command is here."""
+    if independent_review(text):
+        return text
     head, _, rest = text.strip().partition(" ")
     if not head.startswith("/"):
         return None

@@ -16,6 +16,7 @@ import threading
 import time
 import uuid
 from collections import deque
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable
 
@@ -670,6 +671,8 @@ class Controller:
             try:
                 if command[0] == "swarm" and localcommands.foreground_swarm(command[1]):
                     result = self.swarm_turn(text, command[1])
+                elif command[0] in {"plan", "goal", "handoff", "review"}:
+                    result = self.exclusive_command(*command)
                 else:
                     result = localcommands.run(self, *command)
             except SessionBusy as exc:
@@ -777,6 +780,40 @@ class Controller:
 
         self._last_snap = self.snaps.checkpoint_async(asked.splitlines()[0][:80], record)
         return self._last_snap
+
+    def exclusive_command(self, name, args):
+        """A local action can account for a model call without writing a turn into the conversation."""
+        with self.agent._session_lock():
+            self.agent.sync()
+            return localcommands.run(self, name, args)
+
+    @contextmanager
+    def goal_workspace(self):
+        """Only a valid, unfinished goal opens a checkpoint or triggers project hooks."""
+        if self.shell_proc is not None or self.background_busy():
+            raise ValueError("Wait for active work before starting a goal.")
+        started = time.monotonic()
+        self._turn_tools = 0
+        snapshot = {}
+        # Keep this checkpoint out of conversation history.
+        ready = self.snaps.checkpoint_async("Before /goal run", lambda value: snapshot.update(commit=value))
+        self._last_snap = self.agent.tools_gate = ready
+        outcome = "error"
+        try:
+            ready.wait()
+            if self.stopping:
+                raise ValueError("Goal stopped.")
+            if self.agent.tools and not snapshot.get("commit"):
+                raise ValueError("No goal checkpoint was saved. Check Git and the workspace with /checkpoint.")
+            yield
+            outcome = "replied"
+        finally:
+            self.agent.tools_gate = None
+            self.report_changes(snapshot.get("commit"))
+            hooks.run_event("post_turn", {"session": self.dir.name, "cwd": str(self.cwd),
+                                          "status": "interrupted" if self.stopping else outcome,
+                                          "elapsed_s": round(time.monotonic() - started, 1)},
+                            cwd=self.cwd, blocking=False)
 
     def swarm_turn(self, text: str, args: str) -> str:
         # Protect workspace changes and the rewind point like a normal turn.

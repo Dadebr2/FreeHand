@@ -9,6 +9,8 @@ from freehand import insights, memory, session, swarm, usercommands
 
 def parse(text):
     parts = text.strip().split(maxsplit=1)
+    if usercommands.independent_review(text):
+        return "review", parts[1]
     if parts and parts[0].startswith("/") and parts[0][1:].lower() in usercommands.LOCAL:
         return parts[0][1:].lower(), parts[1] if len(parts) > 1 else ""
     return None
@@ -20,6 +22,9 @@ def foreground_swarm(args):
 
 
 def run(ctl, name, args):
+    if name in {"plan", "goal", "handoff", "review"}:
+        from freehand import objectives
+        return objectives.run(ctl, name, args)
     if name == "team" or (name == "swarm" and args and not foreground_swarm(args)):
         from freehand import teams
         state = ctl.dir / ".state"
