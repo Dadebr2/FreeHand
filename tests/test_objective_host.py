@@ -18,6 +18,24 @@ def test_default_review_is_preserved_and_independent_review_is_never_expanded(tm
     assert acp.content([{"type": "text", "text": cmd}], lambda value: usercommands.expand(tmp_path, value))[0] == cmd
 
 
+def test_desktop_renames_a_completed_plan_step_through_message_api(tmp_path):
+    session.set_trust(tmp_path, True)
+    client = Client(tmp_path)
+    try:
+        ctl = client.hub.create(tmp_path)
+        events = []
+        ctl.listeners.append(events.append)
+        for command in ("/plan add Inspect result", "/plan done 1", "/plan rename 1 Inspect fixture output"):
+            status, reply = client.request(f"/api/sessions/{ctl.dir.name}/message", {"text": command})
+            assert status == 200 and reply["result"] == "started"
+            ctl.worker.join(60)
+            assert not ctl.worker.is_alive()
+        assert any("1. [x] Inspect fixture output" in event.get("delta", "") for event in events)
+        assert ctl.messages() == []
+    finally:
+        client.close()
+
+
 def test_exclusive_goal_is_separate_from_history_and_reports_changes_once(monkeypatch, tmp_path):
     session.set_trust(tmp_path, True)
     client = Client(tmp_path)

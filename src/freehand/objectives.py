@@ -14,7 +14,8 @@ MAX_STEPS = 20
 MAX_STATE = 256_000
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
 TRANSFER = re.compile(r"[a-f0-9]{32}\Z")
-PLAN_HELP = '/plan set ["First step", "Second step"] · /plan add STEP · /plan done N · /plan reopen N · /plan status'
+PLAN_HELP = ('/plan set ["First step", "Second step"] · /plan add STEP · /plan rename N NEW_TEXT · '
+             '/plan done N · /plan reopen N · /plan status')
 GOAL_HELP = ('/goal set {"objective":"...","criteria":["..."]} · /goal run [1-4] · '
              '/goal verify N EVIDENCE · /goal reopen N · /goal status')
 HANDOFF_HELP = ('/handoff send TARGET {"summary":"...","status":"...","tasks":["..."]} · '
@@ -102,7 +103,7 @@ def _index(value, n):
 
 def _plan(path, args):
     action, raw = _words(args)
-    if action == "help" or action not in ("", "status", "set", "add", "done", "reopen"):
+    if action not in ("", "status", "set", "add", "rename", "done", "reopen"):
         return PLAN_HELP
     stored = _load(path) or {"steps": []}
     steps = stored["steps"]
@@ -113,6 +114,14 @@ def _plan(path, args):
         if len(steps) >= MAX_STEPS or any(step["text"] == line for step in steps):
             raise ValueError("The plan already contains that step or has reached the step limit.")
         steps.append({"text": line, "done": False})
+    elif action == "rename":
+        number, title = _words(raw)
+        index = _index(number, len(steps))
+        line = _lines([title], "Step")[0]
+        if any(i != index and step["text"] == line for i, step in enumerate(steps)):
+            raise ValueError("The plan already contains that step.")
+        steps[index]["text"] = line
+        _save(path, stored)
     elif action in ("done", "reopen"):
         steps[_index(raw, len(steps))]["done"] = action == "done"
     elif raw:

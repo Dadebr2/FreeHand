@@ -159,6 +159,27 @@ test("plan and goal match the local objective syntax and reject malformed entrie
   assert.equal(h.preview(), "/goal status");
 });
 
+test("plan rename validates the step number and text and only inserts a draft", () => {
+  const h = harness();
+  h.action("Plan", "Rename a step");
+  const number = h.label("Step number");
+  const title = h.label("New step text");
+  number.set("21");
+  title.set("Inspect output");
+  assert.equal(h.preview(), "");
+  number.set("2");
+  for (const text of ["", "a".repeat(501), "First line\nSecond line"]) {
+    title.set(text);
+    assert.equal(h.preview(), "");
+  }
+  title.set('Inspect "quoted" output');
+  const command = '/plan rename 2 Inspect "quoted" output';
+  assert.equal(h.preview(), command);
+  assert.deepEqual(h.attempts, []);
+  h.draft().click();
+  assert.deepEqual(h.attempts, [command]);
+});
+
 test("independent review preserves the pasted scope, including diff separators, as one literal request", () => {
   const h = harness();
   h.action("Independent review", "Request review");

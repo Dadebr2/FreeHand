@@ -78,6 +78,44 @@ def test_plan_persists_and_invalid_input_does_not_replace(local):
     assert not (ctl.dir / "transcript.json").exists()
 
 
+def test_plan_rename_preserves_the_record_except_for_the_step_text(local):
+    ctl = local("rename")
+    invoke(ctl, "plan", 'set ["Inspect fixture", "Report results"]')
+    invoke(ctl, "plan", "done 1")
+    invoke(ctl, "goal", 'set {"objective":"Check the fixture","criteria":["Has evidence"]}')
+    invoke(ctl, "goal", "verify 1 Observed the expected output")
+    directory = ctl.dir / ".state" / "objectives"
+    path = directory / "plan.json"
+    goal_before = (directory / "goal.json").read_bytes()
+    record = json.loads(path.read_bytes())
+    record["steps"][0]["evidence"] = ["Fixture output captured"]
+    record["notes"] = "Plan notes"
+    path.write_text(json.dumps(record), encoding="utf-8")
+
+    assert "/plan rename N NEW_TEXT" in invoke(ctl, "plan", "help")
+    assert invoke(ctl, "plan", 'rename 1 Inspect "quoted" output') == (
+        'Plan\n1. [x] Inspect "quoted" output\n2. [ ] Report results')
+    record["steps"][0]["text"] = 'Inspect "quoted" output'
+    assert json.loads(path.read_bytes()) == record
+    assert (directory / "goal.json").read_bytes() == goal_before
+    assert '1. [x] Inspect "quoted" output' in invoke(ctl, "plan", "status")
+
+
+def test_plan_rename_rejects_invalid_input_without_writing(local):
+    ctl = local("invalid-rename")
+    with pytest.raises(ValueError, match="entry number"):
+        invoke(ctl, "plan", "rename 1 New title")
+    path = ctl.dir / ".state" / "objectives" / "plan.json"
+    assert not path.exists()
+    invoke(ctl, "plan", 'set ["Inspect fixture", "Report results"]')
+    before = path.read_bytes()
+    for args in ("rename", "rename 1", "rename 0 New", "rename 3 New", "rename 1 Report results",
+                 "rename 1 First line\nSecond line", "rename 1 Bad\x00text", "rename 1 " + "a" * 501):
+        with pytest.raises(ValueError):
+            invoke(ctl, "plan", args)
+        assert path.read_bytes() == before
+
+
 def test_goal_uses_runtime_hooks_and_requires_operator_evidence(local, monkeypatch):
     ctl = local("executor")
     setup_goal(ctl)
