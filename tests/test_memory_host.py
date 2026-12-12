@@ -2,7 +2,11 @@
 import json
 from unittest.mock import Mock
 
+import pytest
+
+from fakes import FakeResponses, say
 from freehand import acp, localcommands, memory, session
+from repl_driver import wait_until
 from test_server import Client
 
 
@@ -21,7 +25,7 @@ def test_unattached_conversation_stays_private_on_both_transports(tmp_path):
         status, result = client.request(route, {"action": "overview"})
         assert status == 200 and result["notes"][0]["scope"] == "session"
         assert "Unshared notebook" not in localcommands.run(other, "memory", "")
-        assert "Unshared notebook" not in memory.recall(other.cwd, "notebook", session_dir=other.dir)
+        assert "Unshared notebook" not in memory.recall(other.cwd, "notebook", session_dir=other.dir, manual=True)
         assert json.loads(localcommands.run(other, "memories", ""))["notes"] == []
         update = {"settings_revision": result["settings_revision"], "settings": {"learning": True}}
         assert client.request(route, {"action": "settings", **update})[0] == 200
@@ -36,6 +40,51 @@ def test_unattached_conversation_stays_private_on_both_transports(tmp_path):
         assert "gráficos" not in localcommands.run(other, "memory", "")
     finally:
         client.close()
+
+
+@pytest.mark.parametrize("mode", [None, "auto", "off"], ids=["default", "auto", "off"])
+def test_first_message_recall_requires_auto_mode(tmp_path, mode):
+    srv = FakeResponses([[say("Done.")]])
+    client = Client(tmp_path)
+    try:
+        session.save_setting("api_base", srv.url)
+        session.set_trust(tmp_path, True)
+        marker = "Notebook format uses grid paper."
+        status, origin = client.request("/api/sessions", {})
+        assert status == 200
+        origin_ctl = client.hub.controller(origin["id"])
+        assert "salva" in localcommands.run(origin_ctl, "remember", "--global " + marker)
+        if mode is not None:
+            route = f"/api/sessions/{origin['id']}/memory-center"
+            status, overview = client.request(route, {"action": "overview"})
+            assert status == 200
+            status, saved = client.request(route, {"action": "settings", "settings": {"mode": mode},
+                                                   "settings_revision": overview["settings_revision"]})
+            assert status == 200 and saved["settings"]["mode"] == mode
+
+        status, new = client.request("/api/sessions", {})
+        assert status == 200 and new["id"] != origin["id"]
+        route = f"/api/sessions/{new['id']}"
+        status, preview = client.request(route + "/memory-center", {"action": "retrieve", "query": "notebook"})
+        assert status == 200
+        if mode == "off":
+            assert preview["context"] == ""
+        else:
+            assert marker in preview["context"]
+        assert marker in localcommands.run(client.hub.controller(new["id"]), "memory", "notebook")
+
+        seen = []
+        client.events(new["id"], seen)
+        message = "Help me choose a notebook."
+        assert client.request(route + "/message", {"text": message}) == (200, {"result": "started"})
+        wait_until(lambda: any(event["type"] == "idle" for event in seen), what="the turn to end")
+        text = srv.requests[0]["input"][0]["content"][0]["text"]
+        assert text.endswith(message)
+        assert (marker in text) == (mode == "auto")
+        assert ("<saved_notes>" in text) == (mode == "auto")
+    finally:
+        client.close()
+        srv.close()
 
 
 def test_learning_admission_excludes_expanded_or_queued_input(tmp_path, monkeypatch):

@@ -14,7 +14,7 @@ from freehand import memory_history, memory_learning, memory_ranking
 from freehand.runtime import auth
 
 MAX_RECALL = 1800
-_DEFAULTS = {"mode": "auto", "budget": MAX_RECALL, "learning": False, "embeddings": False}
+_DEFAULTS = {"mode": "manual", "budget": MAX_RECALL, "learning": False, "embeddings": False}
 _NOTE_HELP = "Use /remember [--global|--project|--session] texto (até 800 caracteres)."
 _SETTINGS_CONFLICT = "Memory settings changed or this panel is outdated. Reload settings and review before saving."
 

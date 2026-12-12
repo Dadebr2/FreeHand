@@ -44,22 +44,25 @@ def test_legacy_database_and_three_scopes(tmp_path, isolated_home):
                    "body TEXT NOT NULL, UNIQUE(scope,body))")
         db.execute("INSERT INTO notes(id,scope,body) VALUES(7,?,?)", (memory.scope(worktree), "old branch note"))
         db.execute("INSERT INTO notes(id,scope,body) VALUES(8,'*','old user note')")
-    assert _act(one, "overview")["notes"] == [
+    overview = _act(one, "overview")
+    assert overview["settings"]["mode"] == "manual"
+    assert not memory.recall(worktree, "branch", session_dir=one.dir)
+    assert overview["notes"] == [
         {"id": "8", "scope": "user", "body": "old user note"},
         {"id": "7", "scope": "project", "body": "old branch note"},
     ]
     assert "#9" in memory.command(worktree, "remember", "--session thread-only", session_dir=one.dir)
     note = _act(one, "save", scope="project", body="project shared")["note"]
-    assert "old branch" in memory.recall(worktree, "branch", session_dir=one.dir)
-    assert "project shared" in memory.recall(project, "shared", session_dir=two.dir)
-    assert "thread-only" not in memory.recall(project, "thread", session_dir=two.dir)
+    assert "old branch" in memory.recall(worktree, "branch", session_dir=one.dir, manual=True)
+    assert "project shared" in memory.recall(project, "shared", session_dir=two.dir, manual=True)
+    assert "thread-only" not in memory.recall(project, "thread", session_dir=two.dir, manual=True)
     assert [row["id"] for row in _act(other, "overview")["notes"]] == ["8"]
     for action in ("save", "delete"):
         with pytest.raises(ValueError, match="not found"):
             _act(other, action, id=note["id"], scope="user", body="out of scope")
     edited = _act(two, "save", id=note["id"], scope="user", body="edited user note", expected_body=note["body"])
     assert edited["note"]["id"] == note["id"]
-    assert "edited user note" in memory.recall(other.cwd, "edited", session_dir=other.dir)
+    assert "edited user note" in memory.recall(other.cwd, "edited", session_dir=other.dir, manual=True)
     with pytest.raises(ValueError, match="changed"):
         _act(one, "delete", id=note["id"], expected_body=note["body"])
     assert "removida" in memory.command(other.cwd, "forget", note["id"], session_dir=other.dir)
@@ -80,7 +83,7 @@ def test_no_project_uses_session_scope_and_legacy_bucket_requires_explicit_acces
         db.execute("INSERT INTO notes(id,scope,body) VALUES (2,'@no-project','a legacy reminder')")
     assert not memory.recall(cwd, "reminder")
     assert not memory.recall(cwd, "reminder", manual=True)
-    assert "legacy reminder" not in memory.recall(cwd, "reminder", session_dir=one.dir)
+    assert "legacy reminder" not in memory.recall(cwd, "reminder", session_dir=one.dir, manual=True)
     assert _act(other, "overview")["notes"] == []
     assert _act(other, "retrieve", query="reminder")["context"] == ""
     assert "legacy reminder" not in memory.command(cwd, "memory", "")
@@ -91,7 +94,7 @@ def test_no_project_uses_session_scope_and_legacy_bucket_requires_explicit_acces
     project = isolated_home / "project"
     project_session = _session(isolated_home, "project", cwd, project=project)
     assert _act(project_session, "overview")["project"]
-    assert not memory.recall(cwd, "reminder", session_dir=project_session.dir)
+    assert not memory.recall(cwd, "reminder", session_dir=project_session.dir, manual=True)
     assert "legacy reminder" not in memory.command(cwd, "memory", "--legacy reminder",
                                                    session_dir=project_session.dir)
     assert "removida" not in memory.command(cwd, "forget", "--legacy 2", session_dir=project_session.dir)
@@ -128,7 +131,7 @@ def test_settings_revision_is_not_reused_after_a_change_is_undone(tmp_path, isol
     ctl = _session(isolated_home, "one", tmp_path, project=tmp_path)
     first = _act(ctl, "overview")
     _settings(ctl, mode="off")
-    restored = _settings(ctl, mode="auto")
+    restored = _settings(ctl, mode="manual")
     assert restored["settings"] == first["settings"]
     with pytest.raises(ValueError, match="Reload settings"):
         _act(ctl, "settings", settings={"learning": True}, settings_revision=first["settings_revision"])
@@ -149,14 +152,14 @@ def test_private_learning_requires_opt_in_and_explicit_confirmation(tmp_path, is
     assert not memory.propose(one.cwd, one.dir, request)
     data = _act(one, "overview")
     proposal, = data["proposals"]
-    assert not data["notes"] and not memory.recall(one.cwd, "examples", session_dir=one.dir)
+    assert not data["notes"] and not memory.recall(one.cwd, "examples", session_dir=one.dir, manual=True)
     assert b"synthetic labels" not in (isolated_home / "memory.sqlite3").read_bytes()
     with pytest.raises(ValueError, match="expired"):
         _act(two, "confirm", proposal=proposal["id"])
     result = _act(one, "confirm", proposal=proposal["id"], scope="session", body="Use sample labels.")
     assert result["note"]["body"] == "Use sample labels."
-    assert "sample labels" in memory.recall(one.cwd, "labels", session_dir=one.dir)
-    assert "sample labels" not in memory.recall(two.cwd, "labels", session_dir=two.dir)
+    assert "sample labels" in memory.recall(one.cwd, "labels", session_dir=one.dir, manual=True)
+    assert "sample labels" not in memory.recall(two.cwd, "labels", session_dir=two.dir, manual=True)
     assert not _act(one, "overview")["proposals"]
     assert memory.propose(one.cwd, one.dir, "Lembre que cada amostra tem um código.")
     # Another process can change settings without clearing this process's in-memory proposals.
@@ -173,9 +176,10 @@ def test_recall_modes_ceiling_and_embedding_fallback(tmp_path, isolated_home):
     query = "veiculo"
     vectors = isolated_home / "memory-embeddings.txt"
     vectors.write_text("3 2\nveiculo 1 0\nautomovel 1 0\nmesa 0 1\n", encoding="utf-8")
-    assert "Mesa" in memory.recall(ctl.cwd, query).splitlines()[1]
-    _settings(ctl, mode="manual", embeddings=True, budget=105)
+    assert _act(ctl, "overview")["settings"]["mode"] == "manual"
     assert not memory.recall(ctl.cwd, query, session_dir=ctl.dir)
+    assert "Mesa" in _act(ctl, "retrieve", query=query)["context"].splitlines()[1]
+    _settings(ctl, embeddings=True, budget=105)
     preview = _act(ctl, "retrieve", query=query)["context"]
     assert "automóvel" in preview.splitlines()[1]
     assert preview.count("</saved_notes>") == 1
