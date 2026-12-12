@@ -15,6 +15,16 @@ def parse(text):
 
 
 def run(ctl, name, args):
+    if name in ("budget", "compact", "doctor"):
+        from freehand import context_report
+        if name == "budget":
+            return context_report.budget(ctl.agent)
+        if name == "doctor":
+            return context_report.doctor(ctl, args)
+        return context_report.compact(ctl, args)
+    if name == "privacy":
+        from freehand import privacy
+        return privacy.command(ctl.cwd, args)
     if name == "insights":
         data = insights.summarize(ctl.dir, edit=args or None)
         reply = insights.format_summary(data)

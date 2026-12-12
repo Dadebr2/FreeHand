@@ -177,8 +177,11 @@ def summarize(path: Path, *, edit: Any = None) -> dict:
     path = Path(path)
     cfg, meta = _read(path / "config.json"), _read(path / ".state" / "meta.json")
     used, window = _count(meta.get("last_context_tokens")), _count(cfg.get("context_window"))
+    from freehand.context_report import breakdown
     recorded = meta if _count(meta.get("model_calls")) else None
-    return {"model": cfg.get("model") if isinstance(cfg.get("model"), str) else None,
+    items = _read(path / "transcript.json").get("items", [])
+    return {"breakdown": breakdown(items) if isinstance(items, list) else {},
+            "model": cfg.get("model") if isinstance(cfg.get("model"), str) else None,
             "context": {"used_tokens": used or None, "window_tokens": window or None,
                         "share": _ratio(used, window) if used else None},
             "usage": _metrics(_usage(meta), _calls(path, 0, math.inf), recorded), **_edits(path, edit)}

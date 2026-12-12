@@ -174,7 +174,13 @@
         ["Last output rate", speed(data.usage.last_output_tokens_per_second), "End to end for the latest timed call"],
         ["Cache writes", n(data.usage.cache_write_tokens), "Input tokens written to cache"],
         ["Reasoning", n(data.usage.reasoning_tokens), "Reported reasoning tokens"]
-      ]), listEdits(data, id));
+      ]));
+      const rows = Object.entries(data.breakdown || {}).filter(([, count]) => count > 0);
+      if (rows.length) {
+        body.append(element("p", "ins-note", "Estimativa do histórico atual em tokens · " +
+          rows.map(([key, count]) => key + " ≈ " + n(count)).join(" · ")));
+      }
+      body.append(listEdits(data, id));
     }, () => openSession(id, editsOnly));
   }
 

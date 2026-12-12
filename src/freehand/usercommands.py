@@ -17,6 +17,10 @@ from freehand.runtime import auth
 
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
 LOCAL = {
+    "privacy": "Check staged text and Git identity · --outgoing checks local commits",
+    "budget": "Estimate current context by category",
+    "compact": "Summarize older messages using the current model",
+    "doctor": "Local diagnostics · /doctor --live refreshes the model list",
     "remember": "Save a note for this folder, or use --global",
     "memory": "Find saved notes by keyword",
     "forget": "Remove a saved note by number",

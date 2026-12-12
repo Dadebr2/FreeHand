@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from freehand import __version__, limits, session, workbench_state
+from freehand import __version__, limits, privacy, session, workbench_state
 from freehand.runtime import auth, osutil
 from freehand.terminals import Terminal
 
@@ -78,6 +78,7 @@ def run(cwd: Path, args: list[str], timeout: int = 20) -> str:
     try:
         result = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True,
                                 encoding="utf-8", errors="replace", timeout=timeout,
+                                **osutil.popen_group_kwargs(),
                                 env={**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
                                      "GIT_LITERAL_PATHSPECS": "1", "GIT_TERMINAL_PROMPT": "0"})
     except subprocess.TimeoutExpired:
@@ -732,6 +733,7 @@ class Workbench:
             elif operation == "commit":
                 message = data.get("message")
                 require(isinstance(message, str) and message.strip(), "Write a commit message.")
+                privacy.guard(root, message=message)
                 out = git(root, "commit", "-m", message[:10000], timeout=120)
             elif operation in ("remote-add", "remote-remove"):
                 name = data.get("name", "")
@@ -755,6 +757,8 @@ class Workbench:
             elif operation in ("fetch", "pull", "push"):
                 require(data.get("confirm") is True, "Confirm the remote operation.")
                 extra = ["--ff-only"] if operation == "pull" else []
+                if operation == "push":
+                    privacy.guard(root, outgoing=True)
                 if operation == "push" and data.get("upstream"):
                     remote = str(data["upstream"])
                     require(remote in git(root, "remote").splitlines(), "Choose a configured remote.")

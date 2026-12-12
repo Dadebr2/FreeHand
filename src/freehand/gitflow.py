@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from freehand import privacy
 from freehand.runtime import auth
 from freehand.workbench import WorkbenchError, git, git_root, require, run
 
@@ -146,12 +147,14 @@ def quick_action(s: dict[str, Any]) -> dict[str, Any]:
 def commit_all(root: Path, message: str) -> str:
     require(isinstance(message, str) and message.strip(), "Write a commit message.")
     git(root, "add", "--all")
+    privacy.guard(root, message=message)
     return git(root, "commit", "-m", message[:10000], timeout=120)
 
 
 def push(root: Path) -> str:
     branch = _try(root, "branch", "--show-current")
     require(branch, "Switch to a branch before pushing.")
+    privacy.guard(root, outgoing=True)
     if _try(root, "rev-parse", "--abbrev-ref", "@{upstream}"):
         return git(root, "push", timeout=120)
     remotes = _try(root, "remote").splitlines()
@@ -163,6 +166,7 @@ def push(root: Path) -> str:
 def create_pr(root: Path, title: str = "", body: str = "") -> dict[str, Any]:
     """A pull request of the current branch into the default one: with the GitHub CLI when there is one, else the
     compare page in the browser, where the person writes it."""
+    privacy.guard(root, outgoing=True, message=title + "\n" + body)
     s = summary(root, pr=False)
     require(s["branch"] and s["branch"] != s["default"],
             f"Create a branch for this work first: pull requests go into {s['default'] or 'the default branch'}.")
