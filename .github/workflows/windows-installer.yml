@@ -9,11 +9,14 @@ permissions:
   contents: read
 
 jobs:
+  core:
+    uses: ./.github/workflows/core.yml
   build:
+    needs: core
     if: >-
       github.repository == 'Dadebr2/FreeHand' &&
       ((github.ref == 'refs/heads/windows-native' && !github.event.deleted) ||
-       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/delivery/0.6'))
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/delivery/0.7'))
     runs-on: windows-latest
     timeout-minutes: 45
     outputs:
@@ -41,7 +44,7 @@ jobs:
         run: |
           uv run --no-sync pyflakes src tests .github/scripts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          uv run --no-sync pytest -q tests/test_provider_integration.py tests/test_models_by_connection.py `
+          uv run --no-sync pytest -q tests/test_core_contract.py tests/test_provider_integration.py tests/test_models_by_connection.py `
             tests/test_model_discovery.py tests/test_model_efforts.py tests/test_saved_model_lists.py `
             tests/test_acp.py tests/test_memory.py tests/test_skills_center.py tests/test_usercommands.py `
             tests/test_insights.py tests/test_swarm.py tests/test_windows_installer_workflow.py `

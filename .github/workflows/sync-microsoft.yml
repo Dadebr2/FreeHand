@@ -14,10 +14,13 @@ concurrency: sync-microsoft-main
 jobs:
   sync:
     if: github.repository == 'Dadebr2/FreeHand' && github.ref == 'refs/heads/windows-native'
+    outputs:
+      revision: ${{ steps.sync.outputs.revision }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Sync main and open or reuse the Windows PR
+        id: sync
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -50,3 +53,14 @@ jobs:
               --jq '.html_url')
           fi
           echo "Review the upstream changes: $pr" >> "$GITHUB_STEP_SUMMARY"
+          echo "revision=refs/pull/${pr##*/}/merge" >> "$GITHUB_OUTPUT"
+
+  # A PR opened with GITHUB_TOKEN may not trigger a separate pull_request run.
+  preview:
+    needs: sync
+    if: needs.sync.outputs.revision != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/core.yml
+    with:
+      revision: ${{ needs.sync.outputs.revision }}

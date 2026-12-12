@@ -1,0 +1,62 @@
+name: Freehand core parity
+
+on:
+  pull_request:
+    branches: [windows-native]
+  workflow_call:
+    inputs:
+      revision:
+        type: string
+        required: false
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    if: github.repository == 'Dadebr2/FreeHand'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      UV_PYTHON: '3.12'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare the integrated Microsoft revision and reviewed Windows changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=$(git merge-base HEAD refs/remotes/origin/main)
+          python3 .github/scripts/core_guard.py "$base"
+          echo "Microsoft base $base · candidate $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          mkdir "$RUNNER_TEMP/reference"
+          git archive "$base" src | tar -x -C "$RUNNER_TEMP/reference"
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - run: uv sync --locked --extra dev
+      - name: Verify standalone runtime imports with Python 3.9
+        run: |
+          uv run --no-project --python 3.9 python -I -c \
+            "import sys; sys.path.insert(0, 'src/freehand/runtime'); import agent, providers, auth, shellenv, wsclient, calltrace"
+      - name: Compare initial requests and reference tasks offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          for side in reference candidate; do
+            export FREEHAND_REFERENCE_DIR="$RUNNER_TEMP/requests-$side"
+            mkdir "$FREEHAND_REFERENCE_DIR"
+            src="$PWD/src"
+            if [[ "$side" == reference ]]; then src="$RUNNER_TEMP/reference/src"; fi
+            export FREEHAND_REFERENCE_SRC="$src"
+            uv run --no-sync pytest -q -s -o "pythonpath=$src tests" tests/test_core_contract.py
+          done
+          for mode in acp desktop; do
+            first="$RUNNER_TEMP/requests-reference/$mode.json"
+            second="$RUNNER_TEMP/requests-candidate/$mode.json"
+            cmp "$first" "$second"
+            echo "$mode · $(wc -c < "$first") bytes · identical normalized requests" >> "$GITHUB_STEP_SUMMARY"
+          done
+          uv run --no-sync pytest -q tests/test_compaction.py tests/test_runtime.py
