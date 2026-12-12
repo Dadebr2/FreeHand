@@ -21,6 +21,16 @@ INSTALLER = f"Freehand-Setup-{VERSION}.exe"
 FILES = (INSTALLER, f"{INSTALLER}.blockmap", "latest.yml", "SHA256SUMS.txt")
 
 
+def test_installer_acceptance_precedes_upload():
+    build = WORKFLOW.split("\n  publish:\n")[0]
+    install = build.index("Start-Process -FilePath $setup.Path")
+    assert "runner.environment" in build[:install] and "github-hosted" in build[:install]
+    assert build.index("verify-windows dist") < install
+    checks = build.index("windows_acceptance.py $installed")
+    assert install < build.index("Installed file mismatch") < build.index("Unexpected shortcut target") < checks
+    assert checks < build.index("actions/upload-artifact")
+
+
 def test_publication_uses_only_the_fork_push_artifact():
     build, publish = WORKFLOW.split("\n  publish:\n")
     assert "  push:\n    branches: [windows-native]\n  workflow_dispatch:\n" in build

@@ -110,9 +110,32 @@ jobs:
               $_.FullName -match '[\\/]\.(freehand|codex|t3)[\\/]'
           }
           if ($private) { throw 'Personal profile data must never be packaged' }
-          python -B ../tests/windows_acceptance.py dist/win-unpacked
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/release-updates.js verify-windows dist
+      - name: Install the EXE and test the Start menu target on a clean Windows runner
+        timeout-minutes: 8
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          HOST_CLASS: ${{ runner.environment }}
+        run: |
+          if ($env:HOST_CLASS -ne 'github-hosted') { throw 'This installation test requires a disposable runner' }
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs/Freehand Community'
+          $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'Freehand Community.lnk'
+          if ((Test-Path -LiteralPath $installed) -or (Test-Path -LiteralPath $link)) { throw 'Expected a clean VM' }
+          $env:FREEHAND_HOME = Join-Path $env:RUNNER_TEMP 'freehand-package-smoke'
+          $setup = Resolve-Path -LiteralPath "dist/Freehand-Setup-$env:VERSION.exe"
+          $proc = Start-Process -FilePath $setup.Path -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden
+          if ($proc.ExitCode -ne 0) { throw "Installer exited with code $($proc.ExitCode)" }
+          foreach ($file in @('Freehand Community.exe', 'resources/app.asar',
+                              'resources/freehand/freehand.exe', 'resources/freehand/freehand-acp.exe')) {
+            $expected = Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path 'dist/win-unpacked' $file)
+            $actual = Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $installed $file)
+            if ($expected.Hash -ne $actual.Hash) { throw "Installed file mismatch for $file" }
+          }
+          if (!(Test-Path -LiteralPath $link -PathType Leaf)) { throw 'Missing Start menu shortcut' }
+          $target = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
+          if ($target -ne (Join-Path $installed 'Freehand Community.exe')) { throw 'Unexpected shortcut target' }
+          Write-Output 'Silent NSIS installation, four file hashes and Start menu shortcut passed'
+          python -B ../tests/windows_acceptance.py $installed
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ steps.release.outputs.artifact }}

@@ -41,6 +41,7 @@ A development commit does not indicate that a release is ready.
 | [CP14](https://github.com/Dadebr2/FreeHand/commit/d9543fe) | [0.6 candidate guide in Portuguese](guia-0.6.md) and aligned package versions |
 | [CP15](https://github.com/Dadebr2/FreeHand/commit/e47c9e9) | Local command help, Portuguese descriptions and tested public research example |
 | [CP16](https://github.com/Dadebr2/FreeHand/commit/af665f2) | Check full outgoing Git messages separately from added line content |
-| CP17 | Share idle team control across Desktop and ACP, keeping live grants exclusive |
+| [CP17](https://github.com/Dadebr2/FreeHand/commit/a1a48b2) | Share idle team control across Desktop and ACP, keeping live grants exclusive |
+| CP18 | Exercise the silent installer, Start menu target, installed Electron and ACP before upload |
 
 The [Windows workflow](https://github.com/Dadebr2/FreeHand/actions/workflows/windows-installer.yml) records the tested commit, results and packaging checks. Each release identifies its source commit and includes checksums for manual downloads. A published preview is never overwritten.
