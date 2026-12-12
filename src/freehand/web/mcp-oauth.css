@@ -1,0 +1,11 @@
+.mcp-oauth {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .45rem .65rem;
+  margin-block: .35rem;
+  font-size: .9em;
+}
+
+.mcp-oauth[hidden], .mcp-oauth [hidden] { display: none; }
+.mcp-oauth a { color: inherit; text-decoration: underline; }

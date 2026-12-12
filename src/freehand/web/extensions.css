@@ -1,0 +1,47 @@
+.fh-extensions {
+  box-sizing: border-box;
+  width: min(800px, 94vw);
+  max-height: 90vh;
+  padding: 1rem;
+  overflow: auto;
+  border: 1px solid var(--line, GrayText);
+  border-radius: 12px;
+  color: var(--ink, CanvasText);
+  background: var(--panel, Canvas);
+}
+.fh-extensions::backdrop { background: rgb(0 0 0 / 50%); }
+.fh-extensions header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.fh-extensions h2 { margin: 0; }
+.fh-extensions fieldset { min-width: 0; margin: .75rem 0; border: 1px solid var(--line, GrayText); }
+.fh-extensions :is(label, label > span) { display: block; }
+.fh-extensions label { margin: .6rem 0; }
+.fh-extensions label:has([type="checkbox"]) {
+  display: flex;
+  flex-direction: row-reverse;
+  justify-content: start;
+  gap: .5em;
+}
+.fh-extensions :is(input:not([type="checkbox"]), select, textarea) {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  color: inherit;
+  background: var(--bg, Canvas);
+  border: 1px solid var(--line, GrayText);
+  border-radius: 4px;
+  padding: .4rem;
+}
+.fh-extensions :is(pre, textarea) { font-family: ui-monospace, monospace; }
+.fh-extensions pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14rem; overflow: auto; }
+.fh-extensions :is(p, li) { overflow-wrap: anywhere; }
+.fh-extensions dl { display: grid; grid-template-columns: 1fr auto; gap: .25rem .6rem; margin: .5rem 0; }
+.fh-extensions dd { margin: 0; }
+.fh-extensions button { padding: .3rem .55rem; cursor: pointer; }
+.fh-extensions button:disabled { cursor: default; }
+.fh-extensions-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .6rem 0; }
+.fh-extensions [role="status"] { position: sticky; top: 0; z-index: 1; background: var(--panel, Canvas); }
+.fh-extensions [data-error] { color: var(--danger, #b43a33); }
+.fh-extension-assets { margin-top: .75rem; }
+.fh-extension-assets li { margin-bottom: .6rem; }
+.fh-extension-assets li > p { margin: .2rem 0; }
+.fh-extensions [hidden] { display: none !important; }

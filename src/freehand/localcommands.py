@@ -59,6 +59,9 @@ def run(ctl, name, args):
         if data["edit_count"]:
             reply += "\n\n" + json.dumps(data["edit"] or data["edits"], ensure_ascii=False, indent=2)
         return reply
+    if name == "extensions":
+        from freehand import extensions
+        return extensions.command(ctl, args)
     if name == "memories":
         if args == "help":
             return ("/memories [overview | list | retrieve | history | save | delete | settings | confirm | dismiss] "

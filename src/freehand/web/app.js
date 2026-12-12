@@ -3452,7 +3452,8 @@ let sessionReady = null;
 function stopListening() {
   window.FreehandTeams?.close();
   if (typeof document !== "undefined") {
-    for (const modal of document.querySelectorAll?.("dialog.fh-memory-center,dialog.fh-model-lab") || []) modal.close();
+    const selector = "dialog.fh-memory-center, dialog.fh-model-lab, dialog.fh-extensions";
+    for (const modal of document.querySelectorAll?.(selector) || []) modal.close();
   }
   sessionLoad += 1;                                  // even two loads of the same session can finish out of order
   clearTimeout(view.assetTimer);
@@ -4281,6 +4282,10 @@ async function runJobs(text = '/jobs') {
   }
 }
 
+async function openExtensions() {
+  if (await ensureSession()) await window.FreehandExtensions.open(view.session, api);
+}
+
 async function openMemoryCenter() {
   if (await ensureSession()) window.FreehandMemory.open(view.session, api);
 }
@@ -4310,6 +4315,7 @@ async function openTeams() {
 }
 
 const COMMANDS = [
+  ["/extensions", "edit and import private skills", guard(openExtensions)],
   ["/memories", "search history and manage memory", guard(openMemoryCenter)],
   ["/lab", "test models and manage project profiles", guard(openModelLab)],
   ["/teams", "monitor workers and manage teams", guard(openTeams)],
@@ -4344,7 +4350,7 @@ const COMMANDS = [
 function runCommand(text) {
   const name = text.split(/\s/)[0];
   const found = COMMANDS.find((c) => c[0] === name.toLowerCase());
-  if (found?.[0] === "/memories" && name !== text.trim()) return "message";
+  if (["/memories", "/extensions"].includes(found?.[0]) && name !== text.trim()) return "message";
   if (found?.[0] === "/jobs" && (view.images.length || view.files.length || pendingAttachments().length)) {
     notice("Use /jobs without attachments.");
     return "unknown";
@@ -5614,7 +5620,14 @@ async function openSettings(tab = null, adding = null) {
   const progressSession = view.session;
   const communicationScopes = {progress_updates: progressSession ? "current" : "defaults",
     next_question: progressSession ? "current" : "defaults"};
-  const mcpDraft = { name: "", target: "", pairs: "" };
+  const mcpDraft = { name: "", target: "", pairs: "", clientId: "", oauth: null };
+  const oauthControls = [];
+  const clearOAuth = () => oauthControls.splice(0).forEach(dispose => dispose());
+  const pt = document.documentElement.lang.startsWith("pt");
+  const oauthLabels = { "Sign in": "Entrar", "Continue to sign in": "Continuar login",
+    "Cancel sign-in": "Cancelar login", "Sign out": "Sair", "Waiting for sign-in…": "Aguardando login…",
+    "Signed in": "Conectado", "Sign-in required": "Login necessário",
+    "MCP OAuth could not complete the request.": "Não foi possível concluir o login no MCP." };
   await openDialog((box, done) => {
     const alive = () => dialog.open && dialogResolve === done;
     const close = el("button", "icon settings-close");
@@ -5828,6 +5841,11 @@ async function openSettings(tab = null, adding = null) {
                            ...remove);
           row.querySelector(".what span")?.classList.add("mono");
           pane.append(row, tools);
+          if (server.oauth) {
+            oauthControls.push(window.FreehandMcpOAuth.mount(row.querySelector(".what"), {
+              name: server.name, post: api, translate: text => pt ? oauthLabels[text] || text : text,
+            }));
+          }
         }
         if (!data.mcp.length) pane.append(el("div", "card empty", "No MCP servers yet."));
         pane.append(el("h3", "", "Add a server"));
@@ -5844,16 +5862,38 @@ async function openSettings(tab = null, adding = null) {
           form.append(wrap);
           return node;
         };
-        field("Name", "How the model refers to it", "files", "name");
-        field("Command or address", "What starts it, or its http(s) address", "npx -y some-mcp-server ~/notes",
+        const nameField = field("Name", "How the model refers to it", "files", "name");
+        const targetField = field("Command or address", "What starts it, or its http(s) address", "npx -y some-mcp-server ~/notes",
               "target");
         field("Environment", "NAME=VALUE pairs (headers, for an address)", "TOKEN=${MY_TOKEN}", "pairs");
+        const oauth = el("input");
+        oauth.type = "checkbox";
+        const option = el("label", "wb-field");
+        option.append(el("span", "", pt ? "Usar OAuth em servidor HTTPS" : "Use OAuth for an HTTPS server"), oauth);
+        form.append(option);
+        const clientId = field(pt ? "ID de cliente público" : "Public client ID",
+          pt ? "Opcional se houver registro dinâmico" : "Optional with dynamic registration", "", "clientId");
+        const refreshOAuth = () => {
+          const match = data.mcp.find(m => m.name === nameField.value.trim() && m.target === targetField.value.trim());
+          oauth.checked = mcpDraft.oauth ?? !!match?.oauth;
+          clientId.closest("label").hidden = !oauth.checked;
+        };
+        for (const control of [nameField, targetField]) control.addEventListener("input", () => {
+          mcpDraft.oauth = null;
+          mcpDraft.clientId = clientId.value = "";
+          refreshOAuth();
+        });
+        oauth.onchange = () => { mcpDraft.oauth = oauth.checked; refreshOAuth(); };
+        refreshOAuth();
         const add = async () => {
           const value = mcpDraft.target.trim(), named = mcpDraft.name.trim();
-          const ok = await post("/api/mcp", { name: named, pairs_line: mcpDraft.pairs,
+          const id = mcpDraft.clientId.trim();
+          const authorization = oauth.checked && id ? { oauth: { client_id: id } }
+            : mcpDraft.oauth === null ? {} : { oauth: mcpDraft.oauth };
+          const ok = await post("/api/mcp", { name: named, pairs_line: mcpDraft.pairs, ...authorization,
             ...(/^https?:\/\//.test(value) ? { url: value } : { command_line: value }) });
           if (ok) {
-            Object.assign(mcpDraft, { name: "", target: "", pairs: "" });
+            Object.assign(mcpDraft, { name: "", target: "", pairs: "", oauth: null, clientId: "" });
             draw();
             toast(`${named} added`);
           }
@@ -5921,6 +5961,7 @@ async function openSettings(tab = null, adding = null) {
 
     const draw = () => {
       if (dialogResolve !== done) return;
+      clearOAuth();
       pane.replaceChildren();
       pane.dataset.tab = tab;
       const [title, detail] = SETTINGS_HEADS[tab];
@@ -5994,6 +6035,7 @@ async function openSettings(tab = null, adding = null) {
     };
     void load();
   }, "wide settings");
+  clearOAuth();
   clearInterval(poll);
   if (data) view.notify = data.values.notify;
 }
@@ -6240,6 +6282,7 @@ $("more").addEventListener("click", () => {
     : "";
   popMenu($("more"), sessionMenu(view.session, st.title, st, $("more"), [
     ...(used || st.cost ? [[used, st.cost].filter(Boolean).join(" · ")] : []),
+    [document.documentElement.lang.startsWith("pt") ? "Extensões" : "Extensions", guard(openExtensions)],
     [document.documentElement.lang.startsWith("pt") ? "Memórias" : "Memory Center", guard(openMemoryCenter)],
     [document.documentElement.lang.startsWith("pt") ? "Equipes" : "Teams", guard(openTeams)],
     [document.documentElement.lang.startsWith("pt") ? "Laboratório de modelos" : "Model Lab", guard(openModelLab)],

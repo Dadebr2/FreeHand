@@ -71,9 +71,9 @@ FILES_MAX = 20000              # files looked through for an @ mention
 MAX_LISTED = 60                                   # projects in the sidebar, and sessions sent for each, at first
 PICTURE = re.compile(r"\d{4}\.(png|jpg|gif|webp)")    # an image kept with a session (export.store_image)
 # the page's own slash commands: a command file or skill of the same name does not take their place
-PAGE_COMMANDS = ("memories", "lab", "teams", "jobs", "new", "model", "effort", "diff", "undo", "rewind",
-                 "context", "rename", "export", "copy", "mcp",
-                 "skills", "login", "settings", "help", "pin", "archive")
+PAGE_COMMANDS = ("extensions", "memories", "lab", "teams", "jobs", "new", "model", "effort", "diff", "undo",
+                 "rewind", "context", "rename", "export", "copy", "mcp", "skills", "login", "settings", "help",
+                 "pin", "archive")
 SETTINGS = {"show_thinking": (None, "titles", "full", "off"), "web_theme": (None, "system", "light", "dark"),
             "notify": (None, "bell", "system", "off"), "progress_updates": (None, False, True),
             "next_question": (None, False, True)}
@@ -544,7 +544,8 @@ class Hub:
                 "connection_name": (s.get("connections", {}).get(s.get("active_connection")) or {}).get("name"),
                 "connection_credential": connections.credential(s),
                 "values": {k: s.get(k) for k in SETTINGS},
-                "mcp": [{"name": n, "target": mcp.describe(spec), "kind": "url" if spec.get("url") else "command"}
+                "mcp": [{"name": n, "target": mcp.describe(spec), "kind": "url" if spec.get("url") else "command",
+                         **({"oauth": True} if spec.get("oauth") not in (None, False) else {})}
                         for n, spec in mcp.servers(s).items()],
                 "skills": session.skills(cwd or auth.home(), project=cwd is not None and session.trust(cwd) is True),
                 "instructions": str(user) if user else None, "home": str(auth.home()), "version": __version__,
@@ -1200,11 +1201,22 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["api", "logout"]:
             hub.sign_out(str(data.get("service")))
             return hub.settings(hub.location(data))
+        if parts == ["api", "mcp", "oauth"]:
+            from freehand import mcp_settings
+            try:
+                return mcp_settings.dispatch(str(data.get("name") or ""), str(data.get("action") or ""))
+            except LookupError:
+                raise ApiError(404, "Unknown MCP server.") from None
+            except mcp.McpError as exc:
+                raise ApiError(400, str(exc), code="mcp_oauth") from None
         if parts == ["api", "mcp"]:
-            name, raw = str(data.get("name") or ""), session.read_settings().get("mcp_servers")
-            raw = raw if isinstance(raw, dict) else {}
+            from freehand import mcp_settings
+            name = str(data.get("name") or "")
             if data.get("remove"):
-                session.save_setting("mcp_servers", {k: v for k, v in raw.items() if k != name})
+                try:
+                    mcp_settings.save(name, None, data)
+                except mcp.McpError as exc:
+                    raise ApiError(400, str(exc), code="mcp_oauth") from None
                 return hub.settings(hub.location(data))
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):
                 raise ApiError(400, "A server's name is letters, digits, `_`, `.` and `-`.")
@@ -1219,7 +1231,10 @@ class Handler(BaseHTTPRequestHandler):
                 spec = {"command": data["argv"][0], "args": data["argv"][1:], **({"env": pairs} if pairs else {})}
             else:
                 raise ApiError(400, "Give the command that starts the server, or its http(s) address.")
-            session.save_setting("mcp_servers", {**raw, name: spec})
+            try:
+                mcp_settings.save(name, spec, data)
+            except mcp.McpError as exc:
+                raise ApiError(400, str(exc), code="mcp_oauth") from None
             return hub.settings(hub.location(data))
         if len(parts) == 4 and parts[:2] == ["api", "sessions"]:
             c, action = hub.controller(parts[2]), parts[3]
@@ -1229,6 +1244,12 @@ class Handler(BaseHTTPRequestHandler):
                 url = hub.html_previews.url(path) if action == "browser" and path.suffix.lower() in HTML_FILES else ""
                 linked_file_action(path, action, browser_url=url, editor=str(data.get("editor", "code")))
                 return {"ok": True}
+            if action == "extensions":
+                from freehand import extensions
+                try:
+                    return extensions.handle(c, data)
+                except extensions.ExtensionError as exc:
+                    raise ApiError(exc.status, str(exc)) from None
             if action == "memory-center":
                 from freehand import memory
                 try:

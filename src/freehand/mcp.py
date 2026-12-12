@@ -20,6 +20,7 @@ elicitation) are answered "not supported".
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import queue
@@ -36,7 +37,7 @@ from collections import deque
 from pathlib import Path
 from typing import Any
 
-from freehand import __version__
+from freehand import __version__, mcp_oauth
 from freehand.runtime import auth, osutil
 
 PROTOCOL = "2025-06-18"
@@ -64,6 +65,23 @@ def describe(spec: dict[str, Any]) -> str:
     if spec.get("url"):
         return str(spec["url"])
     return " ".join([str(spec["command"]), *map(str, spec.get("args") or [])])
+
+
+def oauth_action(name: str, spec: dict[str, Any], action: str) -> dict:
+    """Dispatch an authenticated settings action for a saved MCP server."""
+    try:
+        cfg = mcp_oauth.config(spec)
+        if action == "status":
+            return mcp_oauth.status(name, cfg) if cfg else {"state": "disabled"}
+        if cfg is None:
+            raise McpError("OAuth is not enabled for this MCP server.")
+        if action == "start":
+            return mcp_oauth.start(name, cfg, PROTOCOL)
+        if action == "sign-out":
+            return mcp_oauth.sign_out(name, cfg)
+        raise McpError("Unknown MCP OAuth action.")
+    except mcp_oauth.OAuthError as exc:
+        raise McpError(str(exc)) from None
 
 
 # ---- transports --------------------------------------------------------------------------------------------------- #
@@ -161,8 +179,15 @@ class Stdio:
 class Http:
     """A server at a URL: each message is a POST; its answer is one JSON message, or an event stream of them."""
 
-    def __init__(self, spec: dict[str, Any]) -> None:
+    def __init__(self, spec: dict[str, Any], *, name: str = "") -> None:
         self.url = str(spec["url"])
+        self.name = name
+        try:
+            self.oauth = mcp_oauth.config(spec)
+        except mcp_oauth.OAuthError as exc:
+            raise McpError(str(exc)) from None
+        self._login: str | None = None
+        self._open = None
         value = str if spec.get("_literal") else expand
         self.headers = {str(k): value(v) for k, v in (spec.get("headers") or {}).items()}
         self.session: str | None = None
@@ -171,15 +196,44 @@ class Http:
         self.timeout = TIMEOUT_S
 
     def send(self, message: dict[str, Any]) -> None:
+        if self.oauth is None:
+            self._post(message)
+            return
+        try:
+            token, self._login = mcp_oauth.access(self.name, self.oauth, login=self._login)
+            try:
+                self._post(message, token)
+            except urllib.error.HTTPError as exc:
+                code = exc.code
+                exc.close()
+                if code != 401:
+                    raise McpError(f"the OAuth MCP server answered HTTP {code}") from None
+                renewed, _ = mcp_oauth.access(self.name, self.oauth, rejected=token, login=self._login)
+                if message.get("method") not in {"initialize", "tools/list"}:
+                    raise McpError("MCP OAuth was refreshed. Retry the operation if appropriate.") from None
+                try:
+                    self._post(message, renewed)
+                except urllib.error.HTTPError as retry:
+                    retry.close()
+                    raise McpError(f"the OAuth MCP server answered HTTP {retry.code} after renewal") from None
+        except mcp_oauth.OAuthError as exc:
+            raise McpError(str(exc)) from None
+
+    def _post(self, message: dict[str, Any], token: str | None = None) -> None:
         headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
                    "User-Agent": f"freehand/{__version__}", **self.headers}
+        if token is not None:
+            headers["Authorization"] = "Bearer " + token
         if self.session:
             headers["Mcp-Session-Id"] = self.session
         if self.version:
             headers["MCP-Protocol-Version"] = self.version
-        req = urllib.request.Request(self.url, data=json.dumps(message).encode("utf-8"), headers=headers, method="POST")
+        url = self.oauth.resource if self.oauth else self.url
+        req = urllib.request.Request(url, data=json.dumps(message).encode("utf-8"), headers=headers, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            if token is not None and self._open is None:
+                self._open = mcp_oauth.opener().open
+            with (self._open or urllib.request.urlopen)(req, timeout=self.timeout) as resp:
                 self.session = resp.headers.get("Mcp-Session-Id") or self.session
                 kind = (resp.headers.get("Content-Type") or "").split(";")[0].strip()
                 if kind == "text/event-stream":
@@ -202,9 +256,13 @@ class Http:
                     if body.strip():
                         self._take(body.decode("utf-8", "replace"))
         except urllib.error.HTTPError as exc:
+            if token is not None:
+                raise
             detail = exc.read().decode("utf-8", "replace")[:500].strip()
             raise McpError(f"the server answered HTTP {exc.code}" + (f": {detail}" if detail else "")) from None
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException, ValueError) as exc:
+            if token is not None:
+                raise McpError("Could not reach the OAuth MCP server.") from None
             raise McpError(f"could not reach {self.url} ({getattr(exc, 'reason', exc)})") from None
 
     def _take(self, text: str) -> None:
@@ -227,7 +285,9 @@ class Http:
 class Client:
     def __init__(self, name: str, spec: dict[str, Any], timeout: float = TIMEOUT_S) -> None:
         self.name, self.timeout, self.n = name, timeout, 0
-        self.transport: Any = Http(spec) if spec.get("url") else Stdio(spec)
+        if not spec.get("url") and spec.get("oauth") not in (None, False):
+            raise McpError("MCP OAuth is available only for HTTPS MCP servers.")
+        self.transport: Any = Http(spec, name=name) if spec.get("url") else Stdio(spec)
         if isinstance(self.transport, Http):
             self.transport.timeout = timeout
 
@@ -262,6 +322,8 @@ class Client:
             if message.get("id") != wanted:
                 continue
             if message.get("error"):
+                if isinstance(self.transport, Http) and self.transport.oauth:
+                    raise McpError("The OAuth MCP server returned an RPC error.")
                 err = message["error"]
                 raise McpError(str(err.get("message") if isinstance(err, dict) else err))
             result = message.get("result")
@@ -490,7 +552,8 @@ def open_client(name: str, spec: dict[str, Any], timeout: float = TIMEOUT_S) -> 
     if "_acp_socket" in spec:
         from freehand.acp_mcp import Remote
         return Remote(name, spec, timeout)
-    if spec.get("persistent") and not spec.get("url") and hasattr(socket, "AF_UNIX"):
+    if (spec.get("persistent") and not spec.get("url") and spec.get("oauth") in (None, False)
+            and hasattr(socket, "AF_UNIX")):
         return PersistentClient(name, spec, timeout=timeout)
     return Client(name, spec, timeout=timeout)
 
