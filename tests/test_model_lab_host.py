@@ -45,7 +45,7 @@ def test_desktop_profiles_and_explicit_override(tmp_path):
 def test_t3_profile_selected_once_and_explicit_use_only_on_empty_conversation(tmp_path, monkeypatch):
     prepare(tmp_path)
     server = acp.Server(lambda _: None)
-    monkeypatch.setattr(acp.Conversation, "models", lambda self: {
+    monkeypatch.setattr(acp.Conversation, "models", lambda self, *, settings=None, discover=None: {
         self.ctl.agent.cfg["model"]: {"name": "Fixture", "efforts": []}})
     params = {"cwd": str(tmp_path), "mcpServers": [], "_meta": {"freehand/profileTask": "research"}}
     try:
