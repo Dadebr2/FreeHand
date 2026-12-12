@@ -696,7 +696,7 @@ class Controller:
         if self.fresh:
             trusted = self.agent.cfg.get("project_instructions", True) is not False
             text = session.context_block(self.cwd, project=trusted, mcp_names=self.mcp_names) + text
-            notes = memory.recall(self.cwd, asked)
+            notes = memory.recall(self.cwd, asked, session_dir=self.dir)
             if notes:
                 text = text.replace("</context>\n\n", notes + "</context>\n\n", 1)
             self.fresh = False

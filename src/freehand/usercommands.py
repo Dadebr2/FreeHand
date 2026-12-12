@@ -26,6 +26,7 @@ LOCAL = {
     "doctor": "Local diagnostics · /doctor --live refreshes the model list",
     "remember": "Save a note for this folder, or use --global",
     "memory": "Find saved notes by keyword",
+    "memories": "Search local history or manage notes, proposals and recall preferences",
     "forget": "Remove a saved note by number",
     "swarm": "Parallel workers · /swarm [2-4] goal or /swarm --async [--tools] goal",
     "model-lab": "Compare models, check usage and configure project profiles · /model-lab help",

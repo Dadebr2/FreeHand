@@ -177,7 +177,11 @@ class Conversation:
                 raise RpcError(-32000, "Authentication required. Run `freehand login` in a terminal first.")
             self.active, self.cancelled, self.status, self.not_sent = True, False, "error", False
         try:
-            self.ctl.send(text, images)
+            result = self.ctl.send(text, images)
+            if (result == "started" and len(blocks) == 1 and blocks[0].get("type") == "text"
+                    and blocks[0]["text"] == text and not text.lstrip().startswith(("/", "!"))):
+                from freehand import memory
+                memory.propose(self.ctl.cwd, self.ctl.dir, text)
         except Exception:
             with self.lock:
                 self.active = False

@@ -1,0 +1,84 @@
+.fh-memory-center {
+  --mc-bg: var(--bg, Canvas);
+  --mc-ink: var(--fg, CanvasText);
+  --mc-line: var(--line, color-mix(in srgb, var(--mc-ink) 16%, transparent));
+  --mc-soft: var(--fill, color-mix(in srgb, var(--mc-ink) 6%, transparent));
+  --mc-accent: var(--accent, #4179ea);
+  width: min(760px, calc(100vw - 24px));
+  max-height: min(780px, calc(100dvh - 24px));
+  padding: 0;
+  margin: auto;
+  color: var(--mc-ink);
+  background: var(--mc-bg);
+  border: 1px solid var(--mc-line);
+  border-radius: 18px;
+  box-shadow: 0 24px 80px #0006;
+  font: inherit;
+}
+.fh-memory-center[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.fh-memory-center::backdrop { background: #11182780; }
+.fh-memory-center header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 20px 24px 16px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--mc-accent) 12%, var(--mc-bg)), var(--mc-bg) 75%);
+}
+.fh-memory-center header p { margin: 0 0 4px; font-size: .72rem; font-weight: 750; letter-spacing: .13em; }
+.fh-memory-center h2, .fh-memory-center h3, .fh-memory-center .fh-mc-card p { margin: 0; }
+.fh-memory-center h2 { font-size: 1.55rem; }
+.fh-memory-center h3 { font-size: 1.05rem; }
+.fh-memory-center nav { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 24px 10px; border-bottom: 1px solid
+  var(--mc-line); }
+.fh-memory-center nav button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--mc-accent) 17%, var(--mc-bg));
+  border-color: var(--mc-accent);
+  font-weight: 700;
+}
+.fh-memory-center .fh-mc-pane { display: grid; align-content: start; gap: 14px; overflow: auto; padding: 16px 24px; }
+.fh-memory-center .fh-mc-card, .fh-memory-center .fh-mc-note, .fh-memory-center .fh-mc-list {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.fh-memory-center .fh-mc-card { padding: 15px; border: 1px solid var(--mc-line); border-radius: 13px; }
+.fh-memory-center .fh-mc-note { padding: 12px; background: var(--mc-soft); border-radius: 9px; overflow-wrap: anywhere;
+  }
+.fh-memory-center .fh-mc-note button { justify-self: start; }
+.fh-memory-center .fh-mc-note small, .fh-memory-center .fh-mc-muted { font-size: .85rem; opacity: .82; }
+.fh-memory-center .fh-mc-body { white-space: pre-wrap; }
+.fh-memory-center form { display: grid; gap: 9px; }
+.fh-memory-center label { display: grid; gap: 5px; min-width: 0; font-size: .88rem; }
+.fh-memory-center label:has(input[type="checkbox"]) { display: flex; flex-direction: row-reverse; justify-content:
+  start; align-items: center; gap: 8px; }
+.fh-memory-center .fh-mc-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.fh-memory-center .fh-mc-row label { flex: 1 1 190px; }
+.fh-memory-center textarea, .fh-memory-center input:not([type="checkbox"]), .fh-memory-center select, .fh-memory-center
+  button {
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid var(--mc-line);
+  border-radius: 7px;
+  background: var(--mc-bg);
+  color: inherit;
+  font: inherit;
+  color-scheme: inherit;
+}
+.fh-memory-center button { cursor: pointer; }
+.fh-memory-center button:hover { border-color: var(--mc-accent); }
+.fh-memory-center .fh-mc-primary { background: color-mix(in srgb, var(--mc-accent) 17%, var(--mc-bg)); border-color:
+  var(--mc-accent); font-weight: 650; }
+.fh-memory-center .fh-mc-danger { border-color: var(--danger, #c75454); font-weight: 650; }
+.fh-memory-center textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.fh-memory-center input[type="checkbox"] { accent-color: var(--mc-accent); }
+.fh-memory-center :is(button, input, textarea, select):focus-visible { outline: 2px solid var(--mc-accent);
+  outline-offset: 2px; }
+.fh-memory-center .fh-mc-status { border-top: 1px solid var(--mc-line); min-height: 20px; margin: 0; padding: 8px 24px;
+  }
+.fh-memory-center .fh-mc-status[data-error="true"] { font-weight: 650; }
+@media (max-width: 520px) {
+  .fh-memory-center header, .fh-memory-center .fh-mc-pane, .fh-memory-center .fh-mc-status { padding-inline: 12px; }
+  .fh-memory-center nav { padding-inline: 12px; }
+}

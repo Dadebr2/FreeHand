@@ -17,7 +17,8 @@ HELP = """Model Lab · project-local command
 /model-lab favorite {"target":{"connection":"current","model":"MODEL","effort":"medium"},"enabled":true}
 /model-lab profile {"task":"review","primary":{"connection":"current","model":"MODEL"}}
 /model-lab delete-profile {"task":"review"}
-/model-lab use [task]  — apply a saved profile before the first prompt\n/model-lab usage  — recorded calls by model and latest context for this conversation
+/model-lab use [task]  — apply a saved profile before the first prompt
+/model-lab usage  — recorded calls by model and latest context for this conversation
 
 Target fields: connection ID, model ID and optional effort. Omit task for the project default.
 To save a preflight fallback, add a fallback target on the same route and "allow_failover":true.

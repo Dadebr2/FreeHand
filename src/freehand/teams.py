@@ -99,7 +99,12 @@ def _bindings(ctl, tools, worktree):
         raise ValueError("Finish the foreground command before starting a team.")
     if not worktree:
         from freehand.recovery import Recovery
-        Recovery(ctl.snaps).checkpoint("Before background team")
+        from freehand.snapshots import SnapshotError
+        try:
+            Recovery(ctl.snaps).checkpoint("Before background team")
+        except (SnapshotError, OSError) as exc:
+            raise ValueError("Could not save the team checkpoint. Check Git and access to the working directory. "
+                             "Use /checkpoint to diagnose it, or start a team without tools.") from exc
     parent.tools_gate.set()
     root = ctl.cwd.resolve()
     isolated = (ctl.dir / ".state" / "teams" / "worktrees").resolve()

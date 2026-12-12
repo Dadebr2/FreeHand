@@ -59,8 +59,22 @@ def run(ctl, name, args):
         if data["edit_count"]:
             reply += "\n\n" + json.dumps(data["edit"] or data["edits"], ensure_ascii=False, indent=2)
         return reply
+    if name == "memories":
+        if args == "help":
+            return ("/memories [overview | list | retrieve | history | save | delete | settings | confirm | dismiss] "
+                    "[JSON]\n/memories history {\"query\":\"term\",\"scope\":\"session\"}\n"
+                    "Use settings_revision from overview when changing settings.")
+        parts = args.split(maxsplit=1)
+        try:
+            body = json.loads(parts[1]) if len(parts) > 1 else {}
+        except (ValueError, RecursionError):
+            raise ValueError("Use /memories help for the JSON form.") from None
+        if not isinstance(body, dict):
+            raise ValueError("Use a JSON object for memory settings.")
+        result = memory.handle(ctl, {**body, "action": parts[0] if parts else "overview"})
+        return json.dumps(result, ensure_ascii=False, indent=2)
     if name != "swarm":
-        return memory.command(ctl.cwd, name, args)
+        return memory.command(ctl.cwd, name, args, session_dir=ctl.dir)
     path = ctl.dir / ".state" / "swarm.json"
     if args == "status":
         if not path.exists():

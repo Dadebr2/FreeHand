@@ -71,7 +71,8 @@ FILES_MAX = 20000              # files looked through for an @ mention
 MAX_LISTED = 60                                   # projects in the sidebar, and sessions sent for each, at first
 PICTURE = re.compile(r"\d{4}\.(png|jpg|gif|webp)")    # an image kept with a session (export.store_image)
 # the page's own slash commands: a command file or skill of the same name does not take their place
-PAGE_COMMANDS = ("lab", "teams", "jobs", "new", "model", "effort", "diff", "undo", "rewind", "context", "rename", "export", "copy", "mcp",
+PAGE_COMMANDS = ("memories", "lab", "teams", "jobs", "new", "model", "effort", "diff", "undo", "rewind",
+                 "context", "rename", "export", "copy", "mcp",
                  "skills", "login", "settings", "help", "pin", "archive")
 SETTINGS = {"show_thinking": (None, "titles", "full", "off"), "web_theme": (None, "system", "light", "dark"),
             "notify": (None, "bell", "system", "off"), "progress_updates": (None, False, True),
@@ -1228,6 +1229,12 @@ class Handler(BaseHTTPRequestHandler):
                 url = hub.html_previews.url(path) if action == "browser" and path.suffix.lower() in HTML_FILES else ""
                 linked_file_action(path, action, browser_url=url, editor=str(data.get("editor", "code")))
                 return {"ok": True}
+            if action == "memory-center":
+                from freehand import memory
+                try:
+                    return memory.handle(c, data)
+                except ValueError as exc:
+                    raise ApiError(400, str(exc)) from None
             if action == "profile-session":
                 project = session.project_path(session.info(c.dir))
                 if not project:
@@ -1268,8 +1275,13 @@ class Handler(BaseHTTPRequestHandler):
                 mode = data.get("mode", "steer")
                 if mode not in ("steer", "queue"):
                     raise ApiError(400, "Message mode must be steer or queue.")
-                return {"result": c.send(hub.expand(c, str(data.get("text") or "")),
-                                         images[:IMAGES_MAX], mode=mode)}
+                raw = str(data.get("text") or "")
+                expanded = hub.expand(c, raw)
+                result = c.send(expanded, images[:IMAGES_MAX], mode=mode)
+                if result == "started" and not images and expanded == raw and not raw.lstrip().startswith(("/", "!")):
+                    from freehand import memory
+                    memory.propose(c.cwd, c.dir, raw)
+                return {"result": result}
             if action == "shell":
                 return c.shell(str(data.get("command") or ""), share=data.get("share") is not False)
             if action == "revert-files":

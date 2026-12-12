@@ -3451,6 +3451,9 @@ let sessionReady = null;
 
 function stopListening() {
   window.FreehandTeams?.close();
+  if (typeof document !== "undefined") {
+    for (const modal of document.querySelectorAll?.("dialog.fh-memory-center,dialog.fh-model-lab") || []) modal.close();
+  }
   sessionLoad += 1;                                  // even two loads of the same session can finish out of order
   clearTimeout(view.assetTimer);
   view.assetTimer = null;
@@ -4278,6 +4281,10 @@ async function runJobs(text = '/jobs') {
   }
 }
 
+async function openMemoryCenter() {
+  if (await ensureSession()) window.FreehandMemory.open(view.session, api);
+}
+
 async function openModelLab() {
   if (!(await ensureSession())) return;
   const id = view.session;
@@ -4303,6 +4310,7 @@ async function openTeams() {
 }
 
 const COMMANDS = [
+  ["/memories", "search history and manage memory", guard(openMemoryCenter)],
   ["/lab", "test models and manage project profiles", guard(openModelLab)],
   ["/teams", "monitor workers and manage teams", guard(openTeams)],
   ["/jobs", "manage this session's background commands", guard(runJobs)],
@@ -4336,6 +4344,7 @@ const COMMANDS = [
 function runCommand(text) {
   const name = text.split(/\s/)[0];
   const found = COMMANDS.find((c) => c[0] === name.toLowerCase());
+  if (found?.[0] === "/memories" && name !== text.trim()) return "message";
   if (found?.[0] === "/jobs" && (view.images.length || view.files.length || pendingAttachments().length)) {
     notice("Use /jobs without attachments.");
     return "unknown";
@@ -6231,6 +6240,7 @@ $("more").addEventListener("click", () => {
     : "";
   popMenu($("more"), sessionMenu(view.session, st.title, st, $("more"), [
     ...(used || st.cost ? [[used, st.cost].filter(Boolean).join(" · ")] : []),
+    [document.documentElement.lang.startsWith("pt") ? "Memórias" : "Memory Center", guard(openMemoryCenter)],
     [document.documentElement.lang.startsWith("pt") ? "Equipes" : "Teams", guard(openTeams)],
     [document.documentElement.lang.startsWith("pt") ? "Laboratório de modelos" : "Model Lab", guard(openModelLab)],
     ["Undo those changes", () => undo()],
