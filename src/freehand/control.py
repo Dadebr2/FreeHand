@@ -229,6 +229,7 @@ class Controller:
         self.elsewhere_since: float | None = None
         self.journal_size = self._journal_size()          # how much of the journal this process has accounted for
         self.closed = False
+        self.cancel_swarm: Callable[[], bool] | None = None
         self.mcp_names: list[str] | None = None
         self.mcp_refresh: str | None = None
         self.suggestions = Suggestions(self.dir / ".state" / "suggestion.json", self.publish_suggestion)
@@ -425,13 +426,19 @@ class Controller:
             self._turn_tools += 1
             self.emit({"type": "tool_start", "name": data["name"], "args": data["args"]})
             if data["name"] == "bash":
-                self.follow_output()
+                path = data.get("output")
+                if path and Path(path).parent != self.agent.out_dir:
+                    self.follow_output(Path(path))
+                else:
+                    self.follow_output()
         elif kind == "tool_end":
             if self.tail:
                 self.tail.set()
             output, ok, status = str(data["result"]), True, ""
             if data["name"] == "bash":
                 output, ok, status = ui.bash_parts(output)
+                if data.get("ok") is False and ok:
+                    output, ok, status = str(data["result"]), False, "not run"
             self.emit({"type": "tool_end", "name": data["name"], "output": clip(output), "ok": ok, "status": status})
         elif kind == "compaction_start":
             self.emit({"type": kind})
@@ -454,18 +461,18 @@ class Controller:
             self._said = ""
             self.emit({"type": kind, **data})
 
-    def follow_output(self) -> None:
+    def follow_output(self, output: Path | None = None) -> None:
         """While a command runs, pass on what it prints. The runtime writes a command's output to a file of its own
         as it comes; that file is read here, so the runtime does not have to know anybody is watching."""
         out_dir = self.agent.out_dir
         try:
-            before = set(os.listdir(out_dir))
+            before = set(os.listdir(out_dir)) if output is None else set()
         except OSError:
             return
         stop = self.tail = threading.Event()
 
         def read() -> None:
-            path, sent, skipped = None, 0, False
+            path, sent, skipped = output, 0, False
             decoder = codecs.getincrementaldecoder("utf-8")("replace")
             while sent < OUTPUT_MAX:
                 done = stop.wait(TAIL_EVERY_S)
@@ -659,17 +666,13 @@ class Controller:
         command = localcommands.parse(text)
         if command:
             try:
-                result = localcommands.run(self, *command)
                 if command[0] == "swarm" and command[1] not in ("status", ""):
-                    with self.agent._session_lock():
-                        self.agent.sync()
-                        self.agent.journal("assistant", text=text + "\n\n" + result)
-                        self.agent.items.append(self.agent.provider.user([{"type": "input_text", "text": text}]))
-                        answer = said_item(self.agent.provider.name, result)
-                        if answer:
-                            self.agent.items.append(answer)
-                        self.agent.save_transcript()
-                        self.agent.save_meta()
+                    result = self.swarm_turn(text, command[1])
+                else:
+                    result = localcommands.run(self, *command)
+            except SessionBusy as exc:
+                self.emit({"type": "turn_end", "status": "error", "summary": str(exc), "not_sent": True})
+                return False
             except Exception as exc:
                 result = f"Command failed ({type(exc).__name__})."
                 if isinstance(exc, ValueError):
@@ -681,14 +684,8 @@ class Controller:
         snap: dict[str, Any] = {}
         self._turn_tools = 0
 
-        def record(commit: str | None) -> None:
-            snap["commit"] = commit
-            with self.lock:
-                self.save_messages(self.messages()
-                                   + [{"items": at, "commit": commit, "text": asked[:4000], "time": sent}])
-        # the snapshot of the files is taken while the model is first called: commands wait for it, the model does not
-        ready = self.snaps.checkpoint_async(asked.splitlines()[0][:80], record)
-        self._last_snap = ready
+        # Commands wait for the snapshot; the model can already be called.
+        ready = self.checkpoint(asked, at, sent, snap)
         self.agent.tools_gate = ready
         parts = []
         for _, data in images:
@@ -769,6 +766,48 @@ class Controller:
             threading.Thread(target=self.name, name="freehand-title", daemon=True).start()
         return status in ("replied", "done")
 
+    def checkpoint(self, asked: str, at: int, sent: float, snap: dict[str, Any]) -> threading.Event:
+        def record(commit: str | None) -> None:
+            snap["commit"] = commit
+            with self.lock:
+                self.save_messages(self.messages()
+                                   + [{"items": at, "commit": commit, "text": asked[:4000], "time": sent}])
+
+        self._last_snap = self.snaps.checkpoint_async(asked.splitlines()[0][:80], record)
+        return self._last_snap
+
+    def swarm_turn(self, text: str, args: str) -> str:
+        # Protect workspace changes and the rewind point like a normal turn.
+        with self.agent._session_lock():
+            self.agent.sync()
+            with self.lock:
+                if self.shell_proc is not None:
+                    raise ValueError("Wait for the shell command to finish before starting a swarm.")
+            at, sent = len(self.agent.items), time.time()
+            self._turn_tools = 0
+            snap: dict[str, Any] = {}
+
+            ready = self.checkpoint(text, at, sent, snap)
+            self.agent.tools_gate = ready
+            try:
+                result = localcommands.run(self, "swarm", args)
+                self.agent.journal("user", text=text, images=0)
+                self.agent.journal("assistant", text=result)
+                self.agent.items.append(self.agent.provider.user([{"type": "input_text", "text": text}]))
+                answer = said_item(self.agent.provider.name, result)
+                if answer:
+                    self.agent.items.append(answer)
+                self.agent.save_transcript()
+                self.agent.save_meta()
+            finally:
+                self.agent.tools_gate = None
+                ready.wait()
+                self.report_changes(snap.get("commit"))
+        hooks.run_event("post_turn", {"session": self.dir.name, "cwd": str(self.cwd),
+                                      "status": "interrupted" if self.stopping else "replied",
+                                      "elapsed_s": round(time.time() - sent, 1)}, cwd=self.cwd, blocking=False)
+        return result
+
     def report_changes(self, commit: str | None) -> None:
         """After a turn: which files it changed, kept in the journal so the conversation shows it again later."""
         if not commit or self.snaps.disabled:
@@ -809,6 +848,9 @@ class Controller:
         if first:
             self.emit({"type": "stopping"})
         self.agent.cancel()
+        cancel_swarm = self.cancel_swarm
+        if cancel_swarm is not None:
+            cancel_swarm()
 
     def _wait_snapshot(self) -> None:
         snap = self._last_snap
@@ -832,6 +874,8 @@ class Controller:
             if self.shell_proc is not None:
                 raise ControlError("A shell command is already running. Stop it before starting another.")
             self.invalidate_suggestion()
+            if self.busy and getattr(self, "_local_running", False):
+                raise ControlError("Wait for the local command to finish.")
             self.shell_proc, self.shell_cancel = box, cancel
 
         def started(proc: Any) -> None:

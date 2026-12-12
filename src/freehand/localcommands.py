@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import time
 
-from freehand import insights, memory, swarm, usercommands
+from freehand import insights, memory, session, swarm, usercommands
 
 
 def parse(text):
@@ -38,21 +38,39 @@ def run(ctl, name, args):
     manager = swarm.SwarmManager()
     context = "\n".join(str(item.get("text", "")) for item in ctl.history_for_swarm())[-6000:]
     context = context[-max(1, swarm.MAX_INPUT_CHARS - len(args)):]
-    key = manager.start(args, model=ctl.agent.cfg, cwd=ctl.cwd, workers=count, context=context, timeout_s=300)
+    trusted = ctl.agent.cfg.get("project_instructions", True) is not False
+    worker_context = session.context_block(ctl.cwd, project=trusted, mcp_names=ctl.mcp_names) if ctl.agent.tools else ""
+    key = manager.start(args, model=ctl.agent.cfg, cwd=ctl.cwd, parent=ctl.agent,
+                        workers=count, context=context, worker_context=worker_context, timeout_s=300)
+    ctl.cancel_swarm = lambda: manager.cancel(key)
     last = None
-    while True:
-        if ctl.stopping or ctl.closed:
-            manager.cancel(key)
-        snapshot = manager.status(key)
-        state = snapshot["state"]
-        if state in swarm.TERMINAL_STATES:
-            break
-        done = sum(w["state"] == "completed" for w in snapshot["workers"])
-        if last != (state, done):
-            ctl.emit({"type": "reasoning", "delta": f"Swarm · {state} · {done}/{count}\n"})
-            last = state, done
-        time.sleep(0.15)
-    from freehand import session
+    try:
+        while True:
+            if ctl.stopping or ctl.closed:
+                manager.cancel(key)
+            snapshot = manager.status(key)
+            state = snapshot["state"]
+            if state in swarm.TERMINAL_STATES:
+                break
+            done = sum(w["state"] == "completed" for w in snapshot["workers"])
+            if last != (state, done):
+                ctl.emit({"type": "reasoning", "delta": f"Swarm · {state} · {done}/{count}\n"})
+                last = state, done
+            time.sleep(0.15)
+    finally:
+        ctl.cancel_swarm = None
+    usage = manager.usage(key)
+    meta = ctl.agent.meta
+    for field, value in usage.items():
+        if field == "cost_known":
+            meta[field] = meta[field] and value
+        elif field in ("cost_usd", "model_latency_s"):
+            meta[field] = round(meta.get(field, 0) + value, 6)
+        else:
+            meta[field] = meta.get(field, 0) + value
     session._atomic_write_json(path, snapshot)
-    summary = [f"Swarm · {state}", *(f"- {w['task']} · {w['state']}" for w in snapshot["workers"])]
+    summary = [f"Swarm · {state}"]
+    for worker in snapshot["workers"]:
+        error = f" ({worker['error']})" if worker["error"] else ""
+        summary.append(f"- {worker['task']} · {worker['state']}{error}")
     return "\n".join(summary) + "\n\n" + (snapshot["result"] or snapshot["error"] or state)

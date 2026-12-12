@@ -1,13 +1,11 @@
 # Swarm orchestration
 
-Swarm analyzes a goal in parallel. A planner divides it into distinct tasks, independent FreeHand model requests
-work on those tasks concurrently, and a final request synthesizes their reports. Each worker receives the original
-goal, the caller's selected text, and its own assignment. Only the synthesizer sees the other reports. This is an
-explicit user action; there is no model tool for starting a swarm.
+Use `/swarm 2 check the tests and review the documentation` in Desktop or ACP.
+The planner splits the goal into independent assignments. Workers share the session workspace and use
+its available tools. The planner and the final synthesizer cannot call tools. Starting a swarm requires
+an explicit user command.
 
-## Controller contract
-
-Create one `SwarmManager` per controller (from `freehand.swarm`). ## Desktop and ACP commands
+## Desktop and ACP commands
 
 - `/swarm [2-4] goal` runs a planner, two to four concurrent workers (three by default), and a synthesizer.
   The current session waits for the result. Use Stop or ACP `session/cancel` to interrupt the run.
@@ -19,7 +17,10 @@ The controller supplies up to 6,000 characters from the last six user and assist
 the bounded context and the generated work products. Do not include secrets in the task.
 
 The design takes inspiration from the [Antigravity agent manager](https://developers.googleblog.com/build-with-google-antigravity-our-new-agentic-development-platform/).
-Workers analyze supplied text. They do not edit files or run commands.
+Workers can execute commands and change files. The session's tool restrictions and approval hooks still apply.
+Commands run one at a time while workers can reason in parallel. Assign separate files to each worker to avoid
+conflicting edits. Stopping a run does not revert completed changes. A tool result may be sent to the selected
+model on a subsequent turn. Keep secrets outside the working folder.
 
 Snapshots have `id`, `state`, `workers`, `result`, and `error`. Worker records have integer `id`, `task`,
 `state`, `result`, and `error`. Results and errors are strings or `None`. The top-level active states are
@@ -31,17 +32,10 @@ result. Render all plan and report text as untrusted model output.
 
 ## Boundaries
 
-There is one active run per manager and at most eight retained snapshots. A run makes at most six model requests:
-one planner, up to four workers, and one synthesizer, with no orchestration retries. The prompt and explicit context
-are limited to 24,000 characters combined. Each accepted response is limited to 8,000 characters; providers that
-accept a token limit receive at most 4,096 output tokens (or the active configuration's lower limit). This is a
-request and application limit, not a guarantee about provider billing or when a remote server stops computation.
+There is one active run per manager and at most eight retained snapshots. Each worker can make up to six model calls, subject to the session's lower turn limit.
+Allow for the planner and synthesizer in addition to worker calls. The initial goal and explicit context together
+are limited to 24,000 characters. Worker reports are limited to 8,000 characters each. A controller without
+a parent agent or available tools falls back to text analysis.
 
-The swarm uses the current FreeHand provider, endpoint, deployment, credentials, model, and reasoning effort.
-Arbitrary `request_extra` fields are omitted so they cannot re-enable tools or override the request limits.
-No stage can call tools, execute commands, or read or modify the workspace. The `cwd` argument identifies the
-caller workspace for the API but is not read or sent to the model. Workers receive only the supplied context, without attachments. Native provider sign-in behavior still applies.
-Cancellation interrupts active native requests where supported. Status remains `cancelling` until local cleanup has
-finished, so a second swarm cannot overlap a request whose transport has not yet returned.
-
-The Manager concept was inspired by [Google Antigravity's asynchronous agent orchestration](https://developers.googleblog.com/build-with-google-antigravity-our-new-agentic-development-platform/).
+Cancellation interrupts active native requests where supported. The manager waits for local cleanup before
+accepting another run. Provider usage estimates can lag or omit requests where the service returns no usage.

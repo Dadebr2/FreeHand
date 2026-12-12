@@ -833,10 +833,11 @@ def cmd_mcp(args: argparse.Namespace) -> int:
     raw = settings.get("mcp_servers") if isinstance(settings.get("mcp_servers"), dict) else {}
     known = mcp.servers(settings)
     action = args.action or "list"
-    if action in ("list", "tools", "call") and os.environ.get("FREEHAND_SESSION"):
+    bound_session = os.environ.get("FREEHAND_SWARM_PARENT_SESSION") or os.environ.get("FREEHAND_SESSION")
+    if action in ("list", "tools", "call") and bound_session:
         from freehand import acp_mcp
         try:
-            known = acp_mcp.servers(settings, Path(os.environ["FREEHAND_SESSION"]))
+            known = acp_mcp.servers(settings, Path(bound_session))
         except mcp.McpError as exc:
             print(exc, file=sys.stderr)
             return 1

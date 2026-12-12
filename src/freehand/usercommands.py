@@ -20,7 +20,7 @@ LOCAL = {
     "remember": "Save a note for this folder, or use --global",
     "memory": "Find saved notes by keyword",
     "forget": "Remove a saved note by number",
-    "swarm": "Parallel analysis and synthesis · /swarm [2-4] goal",
+    "swarm": "Parallel workers with session tools · /swarm [2-4] goal",
     "insights": "Usage, cache, speed, cost and context edits",
 }
 BUILTIN = {

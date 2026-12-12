@@ -67,7 +67,7 @@ StreamFailure, StreamInterrupted = _providers.StreamFailure, _providers.StreamIn
 iter_sse, read_stream = _providers.iter_sse, _providers.read_stream
 image_mime = _providers.image_mime
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 H = Path(os.environ.get("FREEHAND_SESSION", "/freehand"))
 RUNTIME_DIR = Path(__file__).resolve().parent
 RETRY_DELAY_S = 0.2
@@ -749,6 +749,7 @@ class Agent:
         self._resp: Any = None                         # the open model response, so cancel() can cut it
         self._abort: Callable[[], None] | None = None  # cuts the active network socket even before headers arrive
         self._steer: Any = None                        # while a steerable call runs: sends a message into it
+        self.mcp_session_dir: Path | None = None        # isolated runtime using the parent ACP binding
         self.tools_gate: Any = None                    # an Event set once the files' snapshot is taken (see ui)
         self.steerable = False                         # set by an interface someone types into (see Responses)
         self._ws_off = False                           # the service refused WebSocket mode: HTTP for the session
@@ -1560,6 +1561,7 @@ class Agent:
         gate = self.tools_gate
         while gate is not None and not gate.wait(0.2):   # no command before the snapshot it could be undone to
             self._check_cancel()
+        self._check_cancel()
         cmd = str(args.get("command") or "")
         raw_timeout = args.get("timeout_s") if args.get("timeout_s") is not None else (
             self.cfg.get("bash_timeout_s") or 120)
@@ -1576,6 +1578,10 @@ class Agent:
             _shellenv.filter_env(dict(os.environ), self.cfg.get("shell_environment_policy"))
         )
         env["FREEHAND_SESSION"] = str(self.h)
+        if self.mcp_session_dir is not None:
+            env["FREEHAND_SWARM_PARENT_SESSION"] = str(self.mcp_session_dir)
+        else:
+            env.pop("FREEHAND_SWARM_PARENT_SESSION", None)
         if self.pre_bash_hook:
             blocked = self.pre_bash_hook(cmd)
             if blocked:
@@ -1587,15 +1593,13 @@ class Agent:
             with open(outfile, "wb") as f:
                 f.write(f"$ {cmd}\n".encode())
                 f.flush()
-                p = subprocess.Popen(argv, cwd=cwd, stdout=f, stderr=subprocess.STDOUT,
-                                     stdin=subprocess.DEVNULL, env=env, **_osutil.popen_group_kwargs())
-                _osutil.assign_process_job(job, p)
                 with self._cancel_lock:
+                    self._check_cancel()      # a pre-bash hook can return after cancellation was requested
+                    p = subprocess.Popen(argv, cwd=cwd, stdout=f, stderr=subprocess.STDOUT,
+                                         stdin=subprocess.DEVNULL, env=env, **_osutil.popen_group_kwargs())
+                    _osutil.assign_process_job(job, p)
                     self._proc = p
                     self._job = job
-                    cancelled = self._cancel.is_set()
-                if cancelled:
-                    _osutil.kill_process_tree(p, job)
                 killed = False
                 try:
                     rc = p.wait(timeout=timeout)

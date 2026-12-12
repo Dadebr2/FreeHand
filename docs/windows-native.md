@@ -32,7 +32,10 @@ Consulte `/memory`, pesquise com `/memory termo` e remova com `/forget 3`. As no
 até cinco notas ao provedor, com limite de 1.800 caracteres no conjunto. Evite segredos. Apagar uma nota
 não apaga o conteúdo já incluído em conversas anteriores.
 
-Use [`/swarm 2 compare as alternativas`](swarm.md) para dividir uma análise textual e reunir as conclusões.
+No desktop ou T3, use [`/swarm 2 confira os testes e revise a documentação`](swarm.md).
+Os executores usam as ferramentas disponíveis na sessão, na mesma pasta e com as mesmas restrições.
+Eles podem modificar arquivos e executar comandos. Para uma revisão, peça explicitamente que não alterem arquivos.
+Use `/swarm status` para consultar os resultados. Interromper a execução não desfaz alterações já feitas.
 A execução envolve várias chamadas ao provedor selecionado, com consumo adicional de tokens.
 
 ## Referências de implementação
