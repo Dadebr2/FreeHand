@@ -3452,7 +3452,7 @@ let sessionReady = null;
 function stopListening() {
   window.FreehandTeams?.close();
   if (typeof document !== "undefined") {
-    const selector = "dialog.fh-memory-center, dialog.fh-model-lab, dialog.fh-extensions";
+    const selector = "dialog.fh-memory-center, dialog.fh-model-lab, dialog.fh-extensions, dialog.fh-actions";
     for (const modal of document.querySelectorAll?.(selector) || []) modal.close();
   }
   sessionLoad += 1;                                  // even two loads of the same session can finish out of order
@@ -4287,6 +4287,23 @@ async function runJobs(text = '/jobs') {
   }
 }
 
+async function openGuidedActions() {
+  if (!(await ensureSession())) return;
+  const sessionId = view.session;
+  window.FreehandActions.open({
+    sessionId,
+    insert(command) {
+      if (view.session !== sessionId || view.sending || input.disabled || input.value.trim()
+          || view.images.length || view.files.length || pendingAttachments().length) return false;
+      input.value = command;
+      grow();
+      keepDraft();
+      setTimeout(() => { if (view.session === sessionId) input.focus(); }, 0);
+      return true;
+    },
+  });
+}
+
 async function openExtensions() {
   if (await ensureSession()) await window.FreehandExtensions.open(view.session, api);
 }
@@ -4320,6 +4337,7 @@ async function openTeams() {
 }
 
 const COMMANDS = [
+  ["/actions", "prepare a plan, goal, review, handoff, schedule or research", guard(openGuidedActions)],
   ["/extensions", "edit and import private skills", guard(openExtensions)],
   ["/memories", "search history and manage memory", guard(openMemoryCenter)],
   ["/lab", "test models and manage project profiles", guard(openModelLab)],
@@ -4356,6 +4374,11 @@ function runCommand(text) {
   const name = text.split(/\s/)[0];
   const found = COMMANDS.find((c) => c[0] === name.toLowerCase());
   if (["/memories", "/extensions"].includes(found?.[0]) && name !== text.trim()) return "message";
+  if (found?.[0] === "/actions" && (name !== text.trim() || view.images.length || view.files.length)) {
+    notice(document.documentElement.lang.startsWith("pt")
+      ? "Use /actions sem argumentos nem anexos." : "Use /actions without arguments or attachments.");
+    return "unknown";
+  }
   if (found?.[0] === "/jobs" && (view.images.length || view.files.length || pendingAttachments().length)) {
     notice("Use /jobs without attachments.");
     return "unknown";
@@ -6287,6 +6310,7 @@ $("more").addEventListener("click", () => {
     : "";
   popMenu($("more"), sessionMenu(view.session, st.title, st, $("more"), [
     ...(used || st.cost ? [[used, st.cost].filter(Boolean).join(" · ")] : []),
+    [document.documentElement.lang.startsWith("pt") ? "Ações guiadas" : "Guided actions", guard(openGuidedActions)],
     [document.documentElement.lang.startsWith("pt") ? "Extensões" : "Extensions", guard(openExtensions)],
     [document.documentElement.lang.startsWith("pt") ? "Memórias" : "Memory Center", guard(openMemoryCenter)],
     [document.documentElement.lang.startsWith("pt") ? "Equipes" : "Teams", guard(openTeams)],

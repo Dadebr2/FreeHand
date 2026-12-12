@@ -89,3 +89,41 @@ test("late withdrawal acknowledgement cannot overwrite a newer queue state", asy
   assert.equal(e.view.state, newer);
   assert.equal(e.input.value, "follow-up\n\ntyped meanwhile");
 });
+
+test("guided actions insert only into an empty draft of the same conversation", async () => {
+  const e = environment(() => assert.fail("drafts never submit"));
+  let panel;
+  e.ctx.window = { FreehandActions: { open(options) { panel = options; } } };
+  e.ctx.ensureSession = async () => true;
+  e.ctx.setTimeout = (fn) => fn();
+  const body = app.slice(app.indexOf("async function openGuidedActions()"), app.indexOf("async function openExtensions()"));
+  vm.runInContext(body, e.ctx);
+  await vm.runInContext("openGuidedActions()", e.ctx);
+  assert.equal(panel.sessionId, "a");
+  const request = "/plan add Check our fixture";
+  e.input.value = "previous draft";
+  assert.equal(panel.insert(request), false);
+  assert.equal(e.input.value, "previous draft");
+  e.input.value = "";
+  e.view.files.push({ path: "test.txt" });
+  assert.equal(panel.insert(request), false);
+  e.view.files = [];
+  e.view.session = "b";
+  assert.equal(panel.insert(request), false);
+  e.view.session = "a";
+  assert.equal(panel.insert(request), true);
+  assert.equal(e.input.value, request);
+});
+
+test("local actions cannot accidentally include file text or be sent in queue mode", async () => {
+  for (const name of ["plan", "goal", "review --independent", "handoff", "automate", "browser", "research"]) {
+    const e = environment(() => assert.fail("no request should leave this draft"));
+    e.input.value = "/" + name + " status";
+    e.view.files.push({ path: "local.txt" });
+    await vm.runInContext("send()", e.ctx);
+    assert.equal(e.view.files.length, 1);
+    e.view.files = [];
+    await vm.runInContext('send("queue")', e.ctx);
+    assert.equal(e.input.value, "/" + name + " status");
+  }
+});

@@ -158,6 +158,7 @@
     const view = el("dialog");
     dialog = view;
     view.className = "fh-model-lab";
+    view.setAttribute("data-i18n-ignore", "");
     const title = Object.assign(el("h2", t("title")), { id: "fh-model-lab-title", tabIndex: -1 });
     view.setAttribute("aria-labelledby", title.id);
     const panel = el("div");
