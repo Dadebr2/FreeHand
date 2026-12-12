@@ -17,6 +17,7 @@ const DOCK_ICON = path.join(__dirname, "build", "icon-mac.png");
 const DEVELOPMENT = !app.isPackaged || Boolean(require("./package.json").freehandDevelopment);
 const SMOKE = process.env.FREEHAND_DESKTOP_SMOKE === "1";   // load the page, report, quit: for checking a build
 const recovery = require("./recovery");
+const localization = require("./localization");
 const { createNotices } = require("./notice");
 const INSTALL = process.platform === "win32"
   ? "irm https://raw.githubusercontent.com/Dadebr2/FreeHand/windows-native/install.ps1 | iex"
@@ -82,6 +83,11 @@ function remember(changes) {
     // not worth stopping for
   }
 }
+
+let rendererLanguage = null;
+const uiLanguage = () => rendererLanguage || localization.preference(readState().language)
+  || (app.getLocale().toLowerCase() === "pt-br" ? "pt-BR" : "en");
+const nativeText = (source) => localization.translate(uiLanguage(), source);
 
 const isFolder = (folder) => {
   try {
@@ -177,7 +183,10 @@ function showServiceUpdate() {
 const tell = (name, value) => { if (win) win.webContents.send("command", name, value); };
 
 async function pickFolder() {
-  const picked = await dialog.showOpenDialog(win, { properties: ["openDirectory", "createDirectory"] });
+  const picked = await dialog.showOpenDialog(win, {
+    ...(uiLanguage() === "pt-BR" ? { title: nativeText("Open Folder") } : {}),
+    properties: ["openDirectory", "createDirectory"],
+  });
   if (picked.canceled || !picked.filePaths.length) return null;
   rememberFolder(picked.filePaths[0]);
   return picked.filePaths[0];
@@ -188,7 +197,7 @@ function buildMenu() {
   const shortcuts = readState().shortcuts || {};
   const accelerator = (name, fallback) => (shortcuts[name] || fallback).replace("Mod", "CmdOrCtrl");
   const settings = { label: "Settings…", accelerator: accelerator("settings", "Mod+,"), click: () => tell("settings") };
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
+  const menu = Menu.buildFromTemplate([
     ...(mac ? [{ role: "appMenu", submenu: [{ role: "about" }, { type: "separator" }, settings,
                                              { type: "separator" }, { role: "hide" }, { role: "hideOthers" },
                                              { role: "unhide" }, { type: "separator" }, { role: "quit" }] }] : []),
@@ -226,7 +235,8 @@ function buildMenu() {
         dialog.showMessageBox(win, { type: "info", message: result.message });
       } },
     ] },
-  ]));
+  ]);
+  Menu.setApplicationMenu(localization.localizeMenu(uiLanguage(), menu, app.name));
 }
 
 function createWindow(url) {
@@ -350,7 +360,7 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
   app.on("before-quit", () => { app.isQuitting = true; });   // the server and its running turns carry on
-  app.on("window-all-closed", () => app.quit());
+  app.on("window-all-closed", () => { if (!closingSplash) app.quit(); });
   app.whenReady().then(async () => {
     if (app.dock && !app.isPackaged) app.dock.setIcon(DOCK_ICON);   // run from source, the Dock would show Electron's
     buildMenu();
@@ -409,13 +419,64 @@ async function restartService(stop = true, bin = serviceBin) {
     if (win) win.webContents.executeJavaScript("document.body.inert = false").catch(() => {});
   }
 }
+// Reuse a verified service only for the bundled Windows binary. A different installation goes through ensure().
+async function warmService(bin) {
+  if (process.platform !== "win32" || DEVELOPMENT || !process.resourcesPath ||
+      bin !== path.join(process.resourcesPath, "freehand", "freehand.exe")) return null;
+  try {
+    const folder = process.env.FREEHAND_HOME || path.join(os.homedir(), ".freehand");
+    const state = JSON.parse(await fs.promises.readFile(path.join(folder, "web.json"), "utf8"));
+    const url = new URL(state.url);
+    if (!url.port || url.protocol !== "http:" || url.hostname !== "127.0.0.1" || url.username || url.password ||
+        url.pathname !== "/" || !state.token || state.token !== url.searchParams.get("token") ||
+        !state.build || state.version !== app.getVersion() || !Number.isInteger(state.pid)) return null;
+    const reply = await fetch(url.origin + "/api/ping", { redirect: "error", signal: AbortSignal.timeout(1000),
+      headers: { Authorization: "Bearer " + state.token } });
+    if (!reply.ok) return null;
+    const health = await reply.json();
+    if (health.version !== state.version || health.build !== state.build || health.pid !== state.pid) return null;
+    return { url: url.href, stale: false };
+  } catch { return null; }
+}
+
+let closingSplash = false;
+function startupNotice() {
+  if (process.platform !== "win32" || SMOKE) return () => {};
+  let splash;
+  const timer = setTimeout(() => {
+    if (app.isQuitting || win) return;
+    const pt = uiLanguage() === "pt-BR";
+    const caption = pt ? "Iniciando o serviço local…" : "Starting the local service…";
+    const dark = nativeTheme.shouldUseDarkColors;
+    splash = new BrowserWindow({ width: 408, height: 154, frame: false, resizable: false,
+      show: false, skipTaskbar: false, title: "Freehand", icon: ICON, backgroundColor: dark ? "#161a20" : "#ffffff",
+      webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true } });
+    splash.once("ready-to-show", () => { if (!splash.isDestroyed()) splash.showInactive(); });
+    splash.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    const html = '<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" ' +
+      'content="default-src \'none\'; style-src \'unsafe-inline\'"><style>' +
+      'body{color-scheme:light dark;font:15px system-ui;margin:26px 32px;-webkit-app-region:drag}' +
+      'b{display:block;font-size:22px;margin-bottom:10px}progress{display:block;width:100%;margin-top:12px;' +
+      'height:8px;accent-color:#148568}</style><b>Freehand</b>' + caption + '<progress></progress>';
+    void splash.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
+  }, 1300);
+  return () => {
+    clearTimeout(timer);
+    if (splash && !splash.isDestroyed()) {
+      closingSplash = true;
+      try { splash.destroy(); } finally { closingSplash = false; }
+    }
+  };
+}
+
 async function launchWithRecovery() {
   let error = "";
   while (true) {
     serviceBin = findFreehand();
     if (serviceBin) {
+      const dismiss = startupNotice();
       try {
-        const server = await startServer(serviceBin);
+        const server = await warmService(serviceBin) || await startServer(serviceBin);
         address = server.url;
         serviceStale = server.stale;
         await replayRecovery();
@@ -424,19 +485,28 @@ async function launchWithRecovery() {
         if (!DEVELOPMENT && !SMOKE) setTimeout(() => checkUpdates(process.platform === "win32"), 15000);
         return;
       } catch (failure) { error = failure.message; }
-    } else error = "The bundled CLI is missing. Reinstall Freehand, or choose an existing CLI for development.";
-    const answer = await dialog.showMessageBox({ type: "error", title: "Freehand recovery",
-      message: "The local service could not start",
-      detail: error + "\n\nConversations and credentials were not removed.",
-      buttons: ["Retry", "Choose CLI…", "Open data folder", "Installation help", "Quit"], defaultId: 0, cancelId: 4 });
+      finally { dismiss(); }
+    } else {
+      error = nativeText("The bundled CLI is missing. Reinstall Freehand, or choose an existing CLI for development.");
+    }
+    const answer = await dialog.showMessageBox({ type: "error", title: nativeText("Freehand recovery"),
+      message: nativeText("The local service could not start"),
+      detail: error + "\n\n" + nativeText("Conversations and credentials were not removed."),
+      buttons: ["Retry", "Choose CLI…", "Open data folder", "Installation help", "Quit"].map(nativeText),
+      defaultId: 0, cancelId: 4 });
     if (answer.response === 4) { app.quit(); return; }
     if (answer.response === 1) {
-      const chosen = await dialog.showOpenDialog({ title: "Choose the freehand executable", properties: ["openFile"] });
+      const chosen = await dialog.showOpenDialog({
+        title: nativeText("Choose the freehand executable"), properties: ["openFile"],
+      });
       if (!chosen.canceled && chosen.filePaths[0]) remember({ cli: chosen.filePaths[0] });
     }
     if (answer.response === 2) await shell.openPath(process.env.FREEHAND_HOME || path.join(os.homedir(), ".freehand"));
-    if (answer.response === 3) await dialog.showMessageBox({ type: "info", message: "Development installation",
-      detail: "Released builds include the CLI. For a source checkout, install it with:\n\n" + INSTALL });
+    if (answer.response === 3) await dialog.showMessageBox({ type: "info",
+      message: nativeText("Development installation"),
+      detail: nativeText("Released builds include the CLI. For a source checkout, install it with:") + "\n\n" + INSTALL,
+      buttons: [nativeText("OK")],
+    });
   }
 }
 ipcMain.handle("file-thumbnail", async (event, file) => {
@@ -454,7 +524,10 @@ ipcMain.handle("file-thumbnail", async (event, file) => {
 });
 ipcMain.handle("save-as", async (event, name) => {
   if (!trusted(event)) throw new Error("Untrusted window");
-  const result = await dialog.showSaveDialog(win, { defaultPath: path.basename(String(name || "artifact")) });
+  const result = await dialog.showSaveDialog(win, {
+    ...(uiLanguage() === "pt-BR" ? { title: nativeText("Save As") } : {}),
+    defaultPath: path.basename(String(name || "artifact")),
+  });
   return result.canceled ? null : result.filePath;
 });
 ipcMain.handle("restart-service", async (event) => {
@@ -472,7 +545,9 @@ ipcMain.handle("ack-ui-state", (event, changes) => {
 });
 let installedUpdates = null;
 async function checkUpdates(background = false) {
-  if (DEVELOPMENT) return { message: "Updates are available in installed releases, not development builds." };
+  if (DEVELOPMENT) {
+    return { message: nativeText("Updates are available in installed releases, not development builds.") };
+  }
   if (!installedUpdates) {
     const metadata = require("./package.json");
     let packageType = process.env.APPIMAGE ? "AppImage" : "";
@@ -486,7 +561,8 @@ async function checkUpdates(background = false) {
       platform: process.platform, arch: app.runningUnderARM64Translation ? "arm64" : process.arch, packageType,
       getUpdater: () => require("electron-updater").autoUpdater,
       showDialog: (options) => win && !win.isDestroyed() && !app.isQuitting
-        ? dialog.showMessageBox(win, options) : { response: options.cancelId },
+        ? dialog.showMessageBox(win, localization.localizeDialog(uiLanguage(), options))
+        : { response: options.cancelId },
       openExternal: (url) => shell.openExternal(url),
       callService, prepareInstall: () => prepareMacInstall(require("electron").autoUpdater),
       t3Idle: () => new Promise((resolve) => {
@@ -499,11 +575,22 @@ async function checkUpdates(background = false) {
       },
     });
   }
-  return installedUpdates(background);
+  const result = await installedUpdates(background);
+  return { ...result, message: nativeText(result.message) };
 }
 ipcMain.handle("check-updates", (event) => {
   if (!trusted(event)) throw new Error("Untrusted window");
   return checkUpdates();
+});
+
+ipcMain.on("set-language", (event, value) => {
+  if (!trusted(event)) return;
+  const language = localization.preference(value);
+  if (!language || rendererLanguage === language) return;
+  const previous = uiLanguage();
+  rendererLanguage = language;
+  if (readState().language !== language) remember({ language });
+  if (previous !== language) buildMenu();
 });
 
 ipcMain.handle("set-shortcuts", (event, keys) => {

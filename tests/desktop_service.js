@@ -77,6 +77,7 @@ function harness(first) {
       if (name === "node:os") return { homedir: () => "/home" };
       if (name === "node:path") return path;
       if (name === "./package.json") return { freehandDevelopment: true };
+      if (name === "./localization") return require(path.join(root, "localization.js"));
       if (name === "./notice") return { createNotices: () => ({ close() {} }) };
       if (name === "./recovery") return {
         read: () => h.recovery, ack: () => { h.recovery = {}; },
@@ -237,6 +238,7 @@ async function check() {
         if (name === "node:os") return { homedir: () => "C:\\Users\\Jane Doe" };
         if (name === "node:path") return path;
         if (name === "./package.json") return { freehandDevelopment: true };
+        if (name === "./localization") return require(path.join(root, "localization.js"));
         if (name === "./notice") return { createNotices: () => ({}) };
         if (name === "./recovery") return { read: () => ({}), ack() {} };
         if (name === "node:child_process") return {

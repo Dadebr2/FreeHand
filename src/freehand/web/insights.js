@@ -177,7 +177,7 @@
       ]));
       const rows = Object.entries(data.breakdown || {}).filter(([, count]) => count > 0);
       if (rows.length) {
-        body.append(element("p", "ins-note", "Estimativa do histórico atual em tokens · " +
+        body.append(element("p", "ins-note", "Estimated tokens in current history · " +
           rows.map(([key, count]) => key + " ≈ " + n(count)).join(" · ")));
       }
       body.append(listEdits(data, id));
@@ -202,8 +202,11 @@
         if (!items.length) section.append(element("p", "ins-note", "No items."));
         for (const item of items) {
           const card = element("article", "ins-preview");
-          card.append(element("strong", "", item.kind), element("pre", "",
-            item.text ? item.text + (item.clipped ? "…" : "") : "No text preview for this item."));
+          const kind = element("strong", "", item.kind);
+          kind.dataset.i18nIgnore = "";
+          const noPreview = "No text preview for this item.";
+          card.append(kind, element("pre", "", item.text ? item.text + (item.clipped ? "…" : "")
+            : window.freehandTranslate?.(noPreview) ?? noPreview));
           section.append(card);
         }
         if (items.length < edit[key]) section.append(element("p", "ins-note", "Showing " + items.length + " items."));
@@ -252,7 +255,10 @@
         const tr = rows.insertRow();
         const label = button(row.model || "Unknown model", () => openSession(row.id), "ins-link");
         label.title = row.id;
-        tr.insertCell().append(label, element("small", "", row.id));
+        const id = element("small", "", row.id);
+        id.dataset.i18nIgnore = "";
+        if (row.model) label.dataset.i18nIgnore = "";
+        tr.insertCell().append(label, id);
         for (const value of [n(row.input_tokens + row.output_tokens), p(row.cache_hit_rate),
           speed(row.output_tokens_per_second), cost(row)]) tr.insertCell().textContent = value;
       }

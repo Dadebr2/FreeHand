@@ -732,8 +732,13 @@ def cmd_sessions(args: argparse.Namespace) -> int:
             return 1
         import shutil
         from freehand.runtime import calltrace
-        shutil.rmtree(d)
-        shutil.rmtree(calltrace.trace_dir(d), ignore_errors=True)
+        try:
+            with session.locked(d):
+                shutil.rmtree(d)
+                shutil.rmtree(calltrace.trace_dir(d), ignore_errors=True)
+        except session.SessionLocked:
+            print("This session is in use. Stop active work before deleting it.", file=sys.stderr)
+            return 1
         print(f"Deleted {d.name}")
         return 0
     rows = session.all_sessions()

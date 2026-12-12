@@ -75,6 +75,7 @@ const LIFE = 7000, MOST = 3;
 const stack = document.getElementById("stack");
 const bridge = window.freehandNotice;
 const WORDS = {
+  "pt-BR": { done: "Resposta pronta", now: "agora", close: "Dispensar", stopped: "Interrompida" },
   en: { done: "Reply is ready", now: "now", close: "Dismiss", stopped: "Stopped" },
   zh: { done: "回复已完成", now: "刚刚", close: "关闭", stopped: "已停止" },
 };
@@ -139,7 +140,8 @@ function ring(ok) {
 }
 
 function show(note) {
-  const words = WORDS[String(note.lang || "").startsWith("zh") ? "zh" : "en"];
+  const lang = String(note.lang || "");
+  const words = WORDS[lang === "pt-BR" ? lang : lang.startsWith("zh") ? "zh" : "en"];
   document.documentElement.classList.toggle("dark", Boolean(note.dark));
   document.documentElement.lang = note.lang || "en";
   for (const slot of [...stack.children]) if (note.id && slot.dataset.id === note.id) remove(slot);

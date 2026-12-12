@@ -2616,7 +2616,7 @@ function setState(state) {
   queueMicrotask(() => dispatchEvent(new Event("freehand-state")));   // workspace tools follow the current session
   const busy = atWork(state);
   if (!$("title").isContentEditable) {                // being renamed: what the person types stays
-    $("title").textContent = state?.title || (document.documentElement.lang === "zh-CN" ? "新建会话" : "New conversation");
+    $("title").textContent = state?.title || (window.freehandTranslate?.("New conversation") ?? "New conversation");
   }
   $("title").classList.toggle("archived", Boolean(state && state.archived));
   drawTitle();
@@ -2944,6 +2944,7 @@ function sessionRow(s, meta) {
     popMenu(more, sessionMenu(s.id, s.title, s, more));
   });
   const name = el("span", "name", s.title || "(no title)");
+  if (s.title) name.dataset.i18nIgnore = "";
   if (s.pinned) {
     const pin = icon("pin");
     pin.setAttribute("aria-label", "pinned");
@@ -2961,6 +2962,7 @@ function sessionRow(s, meta) {
     popMenu(more, sessionMenu(s.id, s.title, s, more));
   });
   row.title = s.title || "";                          // the whole name, where the row cuts it
+  row.dataset.i18nIgnoreTitle = "";
   row.addEventListener("keydown", (event) => {
     if (event.target !== row) return;
     if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); }
@@ -3000,7 +3002,9 @@ function projectHead(p, open) {
   // a closed folder for a folded project, an open one for a project whose conversations show
   const mark = icon(open ? "folderOpen" : "folder");
   mark.classList.add("fold-mark");
-  head.append(mark, el("span", "name", p.name), tools);
+  const name = el("span", "name", p.name);
+  name.dataset.i18nIgnore = "";
+  head.append(mark, name, tools);
   // folded, a project still says that a conversation in it is working, or has finished since it was looked at:
   // its rows, which say so, are out of sight
   if (!open) {

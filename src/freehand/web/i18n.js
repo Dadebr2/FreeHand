@@ -252,12 +252,6 @@
     [/^(\d+) files? changed$/, "$1 个文件有改动"], [/^(\d+) files?$/, "$1 个文件"],
     [/^Show (\d+) more$/, "再显示 $1 个"], [/^(\d+)m$/, "$1 分钟"], [/^(\d+)h$/, "$1 小时"],
   ];
-  const translate = (source) => {
-    const key = source.trim();
-    if (zh[key]) return zh[key];
-    for (const [re, to] of patterns) if (re.test(key)) return key.replace(re, to);
-    return null;
-  };
   Object.assign(zh, { "No conversations yet": "还没有会话", "No sessions yet": "还没有会话", "High": "高",
     "Medium": "中", "Low": "低", "Minimal": "最低", "Max": "最高", "Extra high": "极高" });
   // What a walk through every page in Chinese still found in English: page bodies, tooltips, the pickers.
@@ -515,15 +509,1547 @@
     [/^Not written yet\. Write (.+) and the model reads it at the start of every conversation\.$/,
       "尚未创建。写好 $1 后，模型会在每个会话开始时读取。"],
   );
-  const originals = new WeakMap();
+  // Português do Brasil: static controls plus text returned by the panel helpers.
+  const ptBR = {
+    "Codex Skills Center": "Central de habilidades do Codex",
+    "working": "em andamento",
+    "finished since you last looked": "concluída desde a última vez que você olhou",
+    "draft in its input": "rascunho no campo de mensagem",
+    "pinned": "fixada",
+    "Menu of this session": "Menu desta sessão",
+    "Active": "Ativa",
+    "Existing local copy": "Cópia local existente",
+    "Edited locally": "Editada localmente",
+    "Local copy missing": "Cópia local ausente",
+    "Search Codex skills": "Buscar habilidades do Codex",
+    "Skill status": "Status da habilidade",
+    "All skills": "Todas as habilidades",
+    "Active imports": "Importações ativas",
+    "Scan Codex": "Buscar no Codex",
+    "Activate a skill to use it as a slash command. Imports stay out of ordinary prompts.":
+      "Ative uma habilidade para usá-la como comando iniciado por /. As importações ficam fora dos prompts comuns.",
+    "Missing from Codex": "Ausente no Codex",
+    "Sync": "Sincronizar",
+    "Deactivate": "Desativar",
+    "Alias (optional)": "Nome alternativo (opcional)",
+    "Activate": "Ativar",
+    "Clear activation": "Limpar ativação",
+    "Refresh Codex catalog": "Atualizar catálogo do Codex",
+    "Scan to find skills available from your local Codex installation.":
+      "Busque as habilidades disponíveis na instalação local do Codex.",
+    "Loading skills…": "Carregando habilidades…",
+    "Scanning Codex…": "Buscando no Codex…",
+    "Awaiting first measured call": "Aguardando a primeira chamada com medição",
+    "FREEHAND / INSIGHTS": "FREEHAND / ANÁLISE",
+    "Close insights": "Fechar painel de análise",
+    "Loading insights…": "Carregando análise…",
+    "Insights could not be loaded.": "Não foi possível carregar a análise.",
+    "Cost estimate": "Custo estimado",
+    "USD · based on recorded prices": "USD · com base nos preços registrados",
+    "Output rate": "Velocidade da saída",
+    "End to end · timed calls with output": "De ponta a ponta · chamadas cronometradas com saída",
+    "Input cache hit": "Aproveitamento do cache de entrada",
+    "Model calls": "Chamadas ao modelo",
+    "Context edits": "Alterações no contexto",
+    "No context edit details were recorded for this session.":
+      "Nenhum detalhe sobre alterações de contexto foi registrado nesta sessão.",
+    "Session insights": "Análise da sessão",
+    "Usage and context recorded for this conversation.": "Uso e contexto registrados para esta conversa.",
+    "Session overview": "Visão geral da sessão",
+    "Usage dashboard": "Painel de uso",
+    "Context at last call": "Contexto na última chamada",
+    "Last output rate": "Velocidade da última saída",
+    "End to end for the latest timed call": "De ponta a ponta na última chamada cronometrada",
+    "Cache writes": "Gravações no cache",
+    "Input tokens written to cache": "Tokens de entrada gravados no cache",
+    "Reported reasoning tokens": "Tokens de raciocínio informados",
+    "Preview of items removed from or added to context.": "Prévia dos itens removidos ou adicionados ao contexto.",
+    "← All edits": "← Todas as alterações",
+    "This context edit is no longer available.": "Esta alteração no contexto não está mais disponível.",
+    "No items.": "Nenhum item.",
+    "No text preview for this item.": "Não há prévia de texto para este item.",
+    "Usage period": "Período de uso",
+    "Last 30 days": "Últimos 30 dias",
+    "Last 90 days": "Últimos 90 dias",
+    "Recorded model calls across local Freehand sessions.":
+      "Chamadas a modelos registradas nas sessões locais do Freehand.",
+    "Current session": "Sessão atual",
+    "With calls in this period": "Com chamadas no período",
+    "No recorded usage in this period.": "Nenhum uso registrado no período.",
+    "Sessions by token usage": "Sessões por uso de tokens",
+    "Session": "Sessão",
+    "Tokens": "Tokens",
+    "Cache hit": "Aproveitamento do cache",
+    "Rate": "Velocidade",
+    "Estimated tokens in current history": "Estimativa do histórico atual em tokens",
+    "Web preview": "Prévia web",
+    "Inbox": "Caixa de entrada",
+    "Reply is ready": "Resposta pronta",
+    "Reconnecting to the local service…": "Reconectando ao serviço local…",
+    "Desktop recovery backup could not be saved. Check disk space.":
+      "Não foi possível salvar a cópia de recuperação do aplicativo. Verifique o espaço em disco.",
+    ["The app was updated. The local service will switch to the new version when running tasks finish."]:
+      "O aplicativo foi atualizado. O serviço local passará à nova versão quando as tarefas em execução terminarem.",
+    ["Start your dev server in a terminal, then type its address above. Only addresses on this computer open here."]:
+      "Inicie seu servidor de desenvolvimento em um terminal e digite o endereço acima. Só são aceitos "
+        + "endereços locais.",
+    ["A project folder is yours and is never cleaned up here. A workspace of a conversation in the Trash stays "
+      + "until that conversation is deleted for good."]:
+      "As pastas dos seus projetos são suas e não são apagadas aqui. A área de trabalho de uma conversa na lixeira "
+      + "é mantida até sua exclusão definitiva.",
+    ["A conversation counts in the period it was last used in, whole; this is not an invoice. Not every service "
+      + "reports its quota, and none is made up here."]:
+      "Cada conversa conta por inteiro no período do último uso. Isto não é uma fatura. A cota só aparece quando "
+      + "o serviço a informa.",
+    ["Restoring brings back the history, attachments and snapshots. Deleting for good does not touch the files "
+      + "a conversation changed."]:
+      "A restauração recupera o histórico, os anexos e as capturas. A exclusão definitiva não altera os arquivos "
+      + "que a conversa modificou.",
+    ["Off: the model manages its own context. On: older messages are summarized once the context fills up, "
+      + "and the original is archived."]:
+      "Desativado: o modelo gerencia seu contexto. Ativado: quando o contexto enche, as mensagens "
+        + "antigas são resumidas "
+      + "e os originais são arquivados.",
+    ["A summary loses detail and costs tokens of its own. A start above the window, less the headroom, "
+      + "is capped there."]:
+      "Resumir perde detalhes e consome tokens. O limite para iniciar não pode exceder o tamanho da janela "
+      + "descontada a margem.",
+    ["Use Continue with ChatGPT in Accounts and keys below to sign in. Signing in and choosing a default "
+      + "connection are separate steps."]:
+      "Use Continuar com o ChatGPT em Contas e chaves abaixo para entrar. Entrar e escolher uma conexão padrão "
+      + "são etapas separadas.",
+    ["Unspecified sends no tier. Model and effort stay unchanged. Availability and pricing depend on the service; "
+      + "Priority/Fast can cost more. ChatGPT plan support is not confirmed. Applies to new conversations only."]:
+      "A opção Não especificado omite o nível. O modelo e o esforço não mudam. A disponibilidade e o preço "
+      + "dependem do serviço. Prioritário (rápido) pode custar mais. O suporte nos planos do ChatGPT não está "
+      + "confirmado. A opção só afeta novas conversas.",
+    ["Automatic prefers ChatGPT on OpenAI's own endpoint. Use API key for compatible services, "
+      + "or no authentication for a local server."]:
+      "O modo automático prioriza o login com ChatGPT no endpoint oficial da OpenAI. Use uma chave da API "
+      + "para serviços compatíveis ou deixe sem autenticação para um servidor local.",
+    ["Environment first, then saved credentials. Use a separate variable for a custom service to avoid reusing "
+      + "another service's key."]:
+      "Primeiro o ambiente, depois as credenciais salvas. Use uma variável separada para um serviço personalizado "
+      + "para não reutilizar a chave de outro serviço.",
+    ["Optional replacement. Stored in auth.json, not config.json. A key from the environment takes priority."]:
+      "Substituição opcional. A chave fica em auth.json, nunca em config.json. A chave do ambiente tem prioridade.",
+    ["Uses api_base, api_key_env, accounts and optional anthropic_api_base. Overrides the endpoint; "
+      + "routes by model name."]:
+      "Usa api_base, api_key_env, accounts e, opcionalmente, anthropic_api_base. Substitui o endpoint e roteia "
+      + "pelo nome do modelo.",
+    "The service's state for a bug report, without your files or keys":
+      "Estado do serviço para relatar um erro. Não inclui seus arquivos nem suas chaves.",
+    "Running turns stop a restart. Terminals close; conversations and drafts are kept.":
+      "Rodadas em execução impedem o reinício. Os terminais fecham, mas as conversas e os rascunhos são mantidos.",
+    ["Commands you run often in this project. Run starts one in a terminal of the conversation's folder; nothing "
+      + "is sent to the model. They are kept in your Freehand settings, not in the repository."]:
+      "Comandos que você executa com frequência neste projeto. Executar inicia o comando no terminal da pasta "
+      + "da conversa. Nada é enviado ao modelo. Os comandos ficam nas configurações do Freehand, fora do repositório.",
+    "Merge into the main folder…": "Mesclar na pasta principal…",
+    "1 command": "1 comando",
+    "Ran 1 command": "Executou 1 comando",
+    "1 file": "1 arquivo",
+    "1 file changed": "1 arquivo alterado",
+    "1 file restored": "1 arquivo restaurado",
+    "1 model": "1 modelo",
+    "1 conversation": "1 conversa",
+    "1 models found.": "1 modelo encontrado.",
+    "Saved connections": "Conexões salvas",
+    "Connection name": "Nome da conexão",
+    "Service preset": "Predefinição do serviço",
+    "Context window": "Janela de contexto",
+    "Output token limit": "Limite de tokens de saída",
+    "Override model ID": "Sobrescrever o ID do modelo",
+    "Override reasoning_effort": "Sobrescrever reasoning_effort",
+    "Override context_window": "Sobrescrever context_window",
+    "Override max_output_tokens": "Sobrescrever max_output_tokens",
+    "Override request_extra": "Sobrescrever request_extra",
+    "Custom compatible service": "Serviço compatível personalizado",
+    "ChatGPT sign-in": "Entrar com o ChatGPT",
+    "Ollama (local)": "Ollama (local)",
+    "LM Studio (local)": "LM Studio (local)",
+    "Current connection": "Conexão atual",
+    "Gateway": "Gateway",
+    "Through your gateway": "Pelo seu gateway",
+    "Authentication": "Autenticação",
+    "Endpoint key": "Chave do endpoint",
+    "Available models": "Modelos disponíveis",
+    "Collapse queued message": "Recolher mensagem na fila",
+    "Waiting messages": "Mensagens na fila",
+    "Queued for after this turn": "Na fila para depois desta rodada",
+    "Waiting to be sent": "Aguardando envio",
+    ["This running service cannot queue a separate turn. Your message has not been sent. Wait for running "
+      + "tasks to finish, then restart the local service; reloading the window is not enough."]:
+      "O serviço atual não pode colocar uma rodada separada na fila. Sua mensagem não foi enviada. Espere as "
+      + "tarefas em execução terminarem e reinicie o serviço local. Recarregar a janela não basta.",
+    "Confirm Undo": "Confirmar ação de desfazer",
+    "Confirm": "Confirmar",
+    "Revert file changes": "Reverter alterações nos arquivos",
+    "The conversation will go back to before this message.": "A conversa voltará ao estado anterior a esta mensagem.",
+    "No file changes to revert.": "Nenhuma alteração de arquivo para reverter.",
+    "No saved file checkpoint for this message.": "Não há um ponto de restauração dos arquivos para esta mensagem.",
+    "The file checkpoint is still being saved. Only the conversation will be undone.":
+      "O ponto de restauração dos arquivos ainda está sendo salvo. Apenas a conversa voltará ao estado anterior.",
+    "File preview unavailable. Your selection has not changed.":
+      "Prévia dos arquivos indisponível. Sua seleção foi mantida.",
+    "Files are checked again when you confirm.": "Os arquivos serão verificados novamente ao confirmar.",
+    "Some file changes may not be listed. Files are checked again when you confirm.":
+      "Algumas alterações podem não estar na lista. Os arquivos serão verificados novamente ao confirmar.",
+    "The service returned an invalid file preview.": "O serviço retornou uma prévia de arquivos inválida.",
+    ["This running service cannot preview this message. You can still choose whether to revert files; they "
+      + "will be checked when you confirm."]:
+      "O serviço atual não pode exibir a prévia desta mensagem. Você ainda pode optar por reverter os arquivos. "
+      + "Eles serão verificados ao confirmar.",
+    "Another conversation is working in this folder. Only the conversation will be undone.":
+      "Outra conversa está trabalhando nesta pasta. Apenas a conversa voltará ao estado anterior.",
+    "Search": "Buscar",
+    "Filter sessions": "Filtrar sessões",
+    "Navigation": "Navegação",
+    "More actions…": "Mais ações…",
+    "Export…": "Exportar…",
+    "Loading changes…": "Carregando alterações…",
+    "Archived conversations": "Conversas arquivadas",
+    "Search in the sidebar": "Buscar na barra lateral",
+    "Welcome to Freehand": "Boas-vindas ao Freehand",
+    "Give the model a freehand.": "Dê liberdade para o modelo trabalhar.",
+    "Your model. Your files. Room to get things done.": "Seu modelo. Seus arquivos. Espaço para trabalhar.",
+    "Local file": "Arquivo local",
+    "Attached files": "Arquivos anexados",
+    "Add images or files (or paste, or drop them here)": "Adicione imagens ou arquivos (cole ou arraste até aqui)",
+    "Ask anything, or describe a task": "Faça uma pergunta ou descreva uma tarefa",
+    "Each conversation has its own local folder": "Cada conversa tem sua própria pasta local",
+    "General": "Geral",
+    "Tools & connections": "Ferramentas e conexões",
+    "Workspace & data": "Área de trabalho e dados",
+    "Application": "Aplicativo",
+    "Settings sections": "Seções das configurações",
+    "Settings section": "Seção das configurações",
+    "Close settings": "Fechar configurações",
+    "Workspace": "Área de trabalho",
+    "Workspace tools": "Ferramentas da área de trabalho",
+    "Workspace overview": "Visão geral da área de trabalho",
+    "Hide terminal": "Ocultar terminal",
+    "Language": "Idioma",
+    "Font": "Fonte",
+    "Density": "Densidade",
+    "Keyboard shortcuts": "Atalhos de teclado",
+    "Settings": "Configurações",
+    "Account": "Conta",
+    "Defaults": "Padrões",
+    "MCP servers": "Servidores MCP",
+    "Skills": "Habilidades",
+    "About": "Sobre",
+    "Close": "Fechar",
+    "Cancel": "Cancelar",
+    "OK": "OK",
+    "Save": "Salvar",
+    "Remove": "Remover",
+    "Delete": "Excluir",
+    "Replace": "Substituir",
+    "Continue": "Continuar",
+    "Open": "Abrir",
+    "Copy path": "Copiar caminho",
+    "Refresh": "Atualizar",
+    "Copy": "Copiar",
+    "Download": "Baixar",
+    "Preview": "Visualizar",
+    "Open in app": "Abrir no aplicativo",
+    "File preview": "Prévia do arquivo",
+    "Rendered": "Renderizado",
+    "Source": "Código-fonte",
+    "Show in Finder": "Mostrar no Finder",
+    "Show in folder": "Mostrar na pasta",
+    "Show rendered HTML": "Ver HTML renderizado",
+    "Show HTML source": "Ver código-fonte HTML",
+    "Show rendered Markdown": "Ver Markdown renderizado",
+    "Show Markdown source": "Ver código-fonte Markdown",
+    "No project": "Sem projeto",
+    "New session": "Nova sessão",
+    "New conversation": "Nova conversa",
+    "Projects": "Projetos",
+    "Conversations": "Conversas",
+    "Go anywhere": "Ir para…",
+    "Search sessions": "Buscar sessões",
+    "Quick switcher": "Alternância rápida",
+    "Files": "Arquivos",
+    "Git": "Git",
+    "Terminal": "Terminal",
+    "Activity": "Atividade",
+    "More…": "Mais…",
+    "Loading…": "Carregando…",
+    "Try again": "Tentar novamente",
+    "Workbench": "Bancada de trabalho",
+    "Working files": "Arquivos de trabalho",
+    "Conversation data": "Dados da conversa",
+    "All files": "Todos os arquivos",
+    "Changed files": "Arquivos alterados",
+    "Name": "Nome",
+    "Recently modified": "Modificados recentemente",
+    "Folder": "Pasta",
+    "Editor": "Editor",
+    "Save as…": "Salvar como…",
+    "Feedback": "Comentários",
+    "Review feedback": "Revisar comentários",
+    "Comment / feedback": "Comentário",
+    "Changes": "Alterações",
+    "History": "Histórico",
+    "Branches": "Branches",
+    "Worktrees": "Diretórios de trabalho do Git",
+    "Remotes": "Remotos",
+    "Stage selected": "Preparar selecionados",
+    "Unstage": "Retirar da área de preparação",
+    "Discard unstaged…": "Descartar alterações não preparadas…",
+    "Commit message": "Mensagem do commit",
+    "Commit staged": "Criar commit com alterações preparadas",
+    "Staged": "Preparadas",
+    "Stashes": "Stashes",
+    "Working tree clean": "Diretório de trabalho limpo",
+    "No commits yet.": "Ainda não há commits.",
+    "No stashes": "Sem stashes",
+    "Fetch": "Buscar do remoto",
+    "Pull": "Puxar",
+    "Push": "Enviar ao remoto",
+    "Switch": "Trocar",
+    "Delete…": "Excluir…",
+    "Merge…": "Mesclar…",
+    "Remove…": "Remover…",
+    "Create & switch branch…": "Criar e trocar de branch…",
+    "Add remote…": "Adicionar remoto…",
+    "Open project": "Abrir projeto",
+    "New isolated worktree…": "Novo diretório de trabalho isolado…",
+    "Stash (including untracked)": "Guardar alterações (inclui arquivos não rastreados)",
+    "Pop stash": "Aplicar e remover stash",
+    "New terminal": "Novo terminal",
+    "Interrupt": "Interromper",
+    "Clear screen": "Limpar tela",
+    "Close terminal…": "Fechar terminal…",
+    "Terminal input": "Entrada do terminal",
+    "Connect / reload": "Conectar / recarregar",
+    "Open in browser": "Abrir no navegador",
+    "Desktop": "Computador",
+    "Mobile": "Celular",
+    "Local development server": "Servidor de desenvolvimento local",
+    "Running": "Em execução",
+    "Failed / interrupted": "Falhou ou foi interrompida",
+    "Needs review": "A revisar",
+    "All": "Todos",
+    "Mark reviewed": "Marcar como revisada",
+    "Stop": "Parar",
+    "Clean up…": "Limpar…",
+    "Restore": "Restaurar",
+    "Delete permanently…": "Excluir permanentemente…",
+    "Trash is empty.": "A lixeira está vazia.",
+    "No managed workspaces yet.": "Ainda não há áreas de trabalho gerenciadas.",
+    "This month": "Este mês",
+    "Last 7 days": "Últimos 7 dias",
+    "All time": "Todo o período",
+    "Protocol": "Protocolo",
+    "Default model": "Modelo padrão",
+    "Custom API endpoint": "Endpoint personalizado da API",
+    "API key environment variable": "Variável de ambiente da chave da API",
+    "Reasoning effort": "Esforço de raciocínio",
+    "Shell timeout (seconds)": "Tempo limite do shell (segundos)",
+    "Retry wait cap (seconds, optional)": "Espera máxima das novas tentativas (segundos, opcional)",
+    "Save defaults": "Salvar padrões",
+    "HTTP request retries": "Novas tentativas de requisição HTTP",
+    "Stream reconnect retries": "Tentativas de reconexão do fluxo",
+    "Stream idle timeout (milliseconds)": "Tempo limite de inatividade do fluxo (milissegundos)",
+    "Wait for network recovery": "Aguardar o retorno da rede",
+    "On": "Ativado",
+    "Waiting for network": "Aguardando a rede",
+    "Retrying request": "Tentando a requisição novamente",
+    "Retrying empty reply": "Tentando novamente após resposta vazia",
+    "Reconnecting": "Reconectando",
+    "Retrying now": "Tentando agora",
+    "Falling back from WebSockets to HTTPS transport.": "Alternando de WebSockets para HTTPS.",
+    "Connection interrupted — reconnecting…": "Conexão interrompida. Reconectando…",
+    "Gateway JSON (api_base, api_key_env)": "JSON do gateway (api_base, api_key_env)",
+    "Extra request parameters (JSON)": "Parâmetros extras da requisição (JSON)",
+    "Shell environment policy (JSON)": "Política do ambiente do shell (JSON)",
+    "Custom endpoint API key (optional; kept in credential storage)":
+      "Chave da API do endpoint personalizado (opcional; guardada no armazenamento de credenciais)",
+    "Skill name": "Nome da habilidade",
+    "New skill": "Nova habilidade",
+    "Save skill": "Salvar habilidade",
+    "Edit": "Editar",
+    "Import SKILL.md": "Importar SKILL.md",
+    "Install & edit skills": "Instalar e editar habilidades",
+    "Your instructions": "Suas instruções",
+    "Endpoint & gateway": "Endpoint e gateway",
+    "Language & shortcuts": "Idioma e atalhos",
+    "Service health & recovery": "Estado e recuperação do serviço",
+    "System": "Sistema",
+    "Monospace": "Monoespaçada",
+    "Serif": "Com serifa",
+    "Comfortable": "Confortável",
+    "Compact": "Compacta",
+    "Font size": "Tamanho da fonte",
+    "Default editor": "Editor padrão",
+    "Sidebar": "Barra lateral",
+    "Reset shortcuts": "Restaurar atalhos",
+    "Press keys…": "Pressione as teclas…",
+    "Copy diagnostics": "Copiar diagnóstico",
+    "Flush drafts": "Gravar rascunhos agora",
+    "Export current draft": "Exportar rascunho atual",
+    "Restart service…": "Reiniciar serviço…",
+    "Check for updates": "Verificar atualizações",
+    "Configuration: valid": "Configuração válida",
+    "Draft storage is connected.": "O armazenamento de rascunhos está conectado.",
+    "Back up and reset invalid configuration": "Fazer backup e restaurar a configuração padrão",
+    "Theme": "Tema",
+    "Light": "Claro",
+    "Dark": "Escuro",
+    "Notifications": "Notificações",
+    "Off": "Desativado",
+    "Full": "Completo",
+    "Titles": "Títulos",
+    "Model": "Modelo",
+    "Connect": "Conectar",
+    "Sign out": "Sair da conta",
+    "Sign in": "Entrar",
+    "Add a server": "Adicionar um servidor",
+    "Environment (or headers, for an address): NAME=VALUE, separated by spaces":
+      "Variáveis de ambiente (ou cabeçalhos, para um endereço): NOME=VALOR, separados por espaços",
+    "The command that starts it, or its address": "Comando de inicialização ou endereço",
+    "Add": "Adicionar",
+    "Pin": "Fixar",
+    "Unpin": "Desafixar",
+    "Archive": "Arquivar",
+    "Rename": "Renomear",
+    "Export": "Exportar",
+    "Split": "Dividir",
+    "Wrap": "Quebrar linhas",
+    "Undo these": "Desfazer estas alterações",
+    "Nothing here. Running, failed and unread conversations appear automatically.":
+      "Nada por aqui. Conversas em execução, com falhas ou não lidas aparecem automaticamente.",
+    "Choose New terminal to start a shell in this conversation's folder.":
+      "Selecione Novo terminal para iniciar um shell na pasta desta conversa.",
+    "If framing is blocked by the development server, open it in your browser instead.":
+      "Se o servidor de desenvolvimento bloquear a incorporação, abra a página no navegador.",
+    "Local session estimates, not a provider bill or remaining subscription quota.":
+      "Estimativas das sessões locais. Os valores não representam a cobrança do provedor nem a cota disponível "
+      + "da assinatura.",
+    "Read only · first 1,000 rows / 100 columns": "Somente leitura · primeiras 1.000 linhas e 100 colunas",
+    "Some models have unknown pricing; totals are incomplete.":
+      "Alguns modelos não têm preços conhecidos. Os totais estão incompletos.",
+    "Sent while the model worked": "Enviado enquanto o modelo trabalhava",
+    "Send": "Enviar",
+    "Stopped": "Interrompido",
+    "Loading file…": "Carregando arquivo…",
+    "Could not load this image.": "Não foi possível carregar esta imagem.",
+    "Show fewer": "Mostrar menos",
+    "No projects yet": "Ainda não há projetos",
+    "Give the model a freehand!": "Dê liberdade para o modelo trabalhar!",
+    "Connect a model": "Conectar um modelo",
+    "One loop, one bash tool, and a transcript the model edits itself.":
+      "Um ciclo, uma ferramenta Bash e um histórico que o próprio modelo edita.",
+    "Work in": "Trabalhar em",
+    "Keys and commands": "Teclas e comandos",
+    "Revert this file…": "Reverter este arquivo…",
+    "The diff is long; only its beginning is shown.": "A comparação é longa. Apenas o início é exibido.",
+    "Copy the file's path": "Copiar o caminho do arquivo",
+    "Use": "Usar",
+    "Save & use": "Salvar e usar",
+    "Credentials": "Credenciais",
+    "Open the sign-in page": "Abrir a página de login",
+    "Appearance": "Aparência",
+    "Check": "Verificar",
+    "None yet.": "Ainda não há nenhum.",
+    "File path copied": "Caminho do arquivo copiado",
+    "This document type has no inline preview. Download it or open it with an app instead.":
+      "Este tipo de documento não pode ser visualizado aqui. Baixe ou abra em um aplicativo.",
+    "This is a binary file or not UTF-8 text. Download it or open it with an app instead.":
+      "Este arquivo é binário ou não contém texto UTF-8. Baixe ou abra em um aplicativo.",
+    "Preview in sidebar": "Visualizar na barra lateral",
+    "Browse files": "Explorar arquivos",
+    "Preview unavailable": "Prévia indisponível",
+    "Previewed files": "Arquivos em prévia",
+    "Show PDF controls": "Mostrar controles de PDF",
+    "Hide PDF controls": "Ocultar controles de PDF",
+    "Open with default app": "Abrir com o aplicativo padrão",
+    "Open in Preview": "Abrir no Pré-Visualização",
+    "New session here": "Nova sessão aqui",
+    "Copy its path": "Copiar caminho",
+    "Remove from the sidebar": "Remover da barra lateral",
+    "Export as a web page": "Exportar como página web",
+    "Export as Markdown": "Exportar como Markdown",
+    "Add a project…": "Adicionar um projeto…",
+    "What the files changed": "Alterações nos arquivos",
+    "Undo those changes": "Desfazer essas alterações",
+    "Go back to an earlier message": "Voltar a uma mensagem anterior",
+    "Look inside the model's context": "Ver o contexto do modelo",
+    "Copy the last reply": "Copiar a última resposta",
+    "Copy working directory": "Copiar diretório de trabalho",
+    "Copied": "Copiado",
+    "Copy reply": "Copiar resposta",
+    "Show it whole": "Mostrar por inteiro",
+    "Image preview": "Prévia da imagem",
+    "Preview image": "Visualizar imagem",
+    "Previous image": "Imagem anterior",
+    "Next image": "Próxima imagem",
+    "Zoom in": "Ampliar",
+    "Zoom out": "Reduzir",
+    "Zoom level": "Nível de zoom",
+    "Actual size": "Tamanho real",
+    "Fit": "Ajustar",
+    "Fit to window": "Ajustar à janela",
+    "Scroll to zoom · Drag to pan · Double-click to fit":
+      "Role para ampliar ou reduzir · Arraste para mover · Clique duas vezes para ajustar",
+    "Could not reach the clipboard": "Não foi possível acessar a área de transferência",
+    "Nothing to copy yet": "Ainda não há nada para copiar",
+    "Moved to the trash": "Movido para a lixeira",
+    "Key removed": "Chave removida",
+    "Branched into a new chat": "Nova conversa criada a partir desta",
+    "Nothing to go back to yet": "Ainda não há para onde voltar",
+    "There is no session yet": "Ainda não há uma sessão",
+    "No session yet": "Nenhuma sessão ainda",
+    "No file has changed since your last message": "Nenhum arquivo mudou desde sua última mensagem",
+    "Finish signing in in your browser": "Conclua o login no navegador",
+    "Each new session gets its own local work folder. Files stay when you close the app.":
+      "Cada nova sessão tem uma pasta de trabalho local. Os arquivos ficam nela ao fechar o aplicativo.",
+    "/ commands · @ files · ! your own shell": "/ comandos · @ arquivos · ! seu shell",
+    "Enter steers · ⌘Enter queues · Esc stops": "Enter orienta · ⌘Enter põe na fila · Esc interrompe",
+    "Enter steers · Ctrl+Enter queues · Esc stops": "Enter orienta · Ctrl+Enter põe na fila · Esc interrompe",
+    "Enter sends for the next step · ⌘Enter queues · Esc stops":
+      "Enter envia para a próxima etapa · ⌘Enter põe na fila · Esc interrompe",
+    "Enter sends for the next step · Ctrl+Enter queues · Esc stops":
+      "Enter envia para a próxima etapa · Ctrl+Enter põe na fila · Esc interrompe",
+    "Enter sends · ⌘Enter queues · Shift+Enter new line":
+      "Enter envia · ⌘Enter põe na fila · Shift+Enter insere uma linha",
+    "Enter sends · Ctrl+Enter queues · Shift+Enter new line":
+      "Enter envia · Ctrl+Enter põe na fila · Shift+Enter insere uma linha",
+    "Queued messages were not sent; they are back in the input.":
+      "As mensagens da fila não foram enviadas e voltaram ao campo de entrada.",
+    "Steer (Enter)": "Orientar (Enter)",
+    "send; while working, steer": "enviar ou orientar durante o trabalho",
+    "queue until the current turn finishes": "colocar na fila até o fim da rodada atual",
+    "Esc stops the model · Enter steers it as it works": "Esc interrompe o modelo · Enter o orienta durante o trabalho",
+    "Esc stops the model · Enter queues a message for its next step":
+      "Esc interrompe o modelo · Enter põe a mensagem na fila para a próxima etapa",
+    "Working in another Freehand window or terminal: followed here as it goes":
+      "Em outra janela ou terminal do Freehand. Acompanhe o progresso aqui.",
+    "Stopping…": "Interrompendo…",
+    "Working": "Trabalhando",
+    "Worked": "Trabalhou",
+    "Back to latest ↓": "Voltar ao mais recente ↓",
+    "What should the model do?": "O que o modelo deve fazer?",
+    "Message to the model": "Mensagem para o modelo",
+    "Model and reasoning effort": "Modelo e esforço de raciocínio",
+    "Attach images or files": "Anexar imagens ou arquivos",
+    "Session menu": "Menu da sessão",
+    "Rename (Enter or F2)": "Renomear (Enter ou F2)",
+    "Find in this conversation": "Buscar nesta conversa",
+    "Appearance & keys": "Aparência e atalhos",
+    "Connections": "Conexões",
+    "Usage": "Uso",
+    "Workspaces": "Áreas de trabalho",
+    "Trash": "Lixeira",
+    "Service health": "Estado do serviço",
+    "Activity: running, failed and unread conversations": "Atividade: conversas em execução, com falhas ou não lidas",
+    "Pinned": "Fixadas",
+    "Undo": "Desfazer",
+    "Added": "Adicionado",
+    "Changed": "Alterado",
+    "Removed": "Removido",
+    "Rewind": "Voltar",
+    "Branch": "Branch",
+    "Rename…": "Renomear…",
+    "Archive…": "Arquivar…",
+    "Show more": "Mostrar mais",
+    "Sessions, projects and actions": "Sessões, projetos e ações",
+    "Search sessions, projects and actions…": "Buscar sessões, projetos e ações…",
+    "Sessions": "Sessões",
+    "Actions": "Ações",
+    "No title": "Sem título",
+    "(no title)": "(sem título)",
+    "No conversations yet": "Ainda não há conversas",
+    "No sessions yet": "Ainda não há sessões",
+    "High": "Alto",
+    "Medium": "Médio",
+    "Low": "Baixo",
+    "Minimal": "Mínimo",
+    "Max": "Máximo",
+    "Extra high": "Muito alto",
+    "Context": "Contexto",
+    "Hide the sidebar": "Ocultar a barra lateral",
+    "Close the sidebar": "Fechar a barra lateral",
+    "Show the sidebar": "Mostrar a barra lateral",
+    "New conversation without a project": "Nova conversa sem projeto",
+    "Add a project": "Adicionar um projeto",
+    "Add a project: a folder to work in": "Adicionar um projeto: escolha uma pasta de trabalho",
+    "Resize sessions sidebar": "Redimensionar a barra de sessões",
+    "Resize details panel": "Redimensionar o painel de detalhes",
+    "The branch the work is on": "Branch em que o trabalho está",
+    "Send (Enter)": "Enviar (Enter)",
+    "Stop (Esc)": "Parar (Esc)",
+    "Send to the model as it works (Enter)": "Enviar enquanto o modelo trabalha (Enter)",
+    "The model works on this session elsewhere; send once it is done":
+      "O modelo trabalha nesta sessão em outro lugar. Envie quando ele terminar.",
+    "Pin to the top": "Fixar no topo",
+    "Search models": "Buscar modelos",
+    "Models": "Modelos",
+    "Favorites": "Favoritos",
+    "Recent": "Recentes",
+    "All models": "Todos os modelos",
+    "Loading models…": "Carregando modelos…",
+    "Other connections' models": "Modelos de outras conexões",
+    "This connection lists no models.": "Esta conexão não lista modelos.",
+    "Add a key or sign in under Settings → Models.": "Adicione uma chave ou entre em Configurações → Modelos.",
+    "This service does not list its models. Type a model's name to use it.":
+      "Este serviço não lista os modelos. Digite o nome de um modelo para usá-lo.",
+    ["Kept in auth.json in Freehand's home, readable by your account only. A key is never shown again once "
+      + "saved."]:
+      "As chaves ficam no auth.json da pasta do Freehand, acessível apenas pela sua conta. Depois de salva, a "
+      + "chave não volta a ser exibida.",
+    "Your ChatGPT plan": "Seu plano do ChatGPT",
+    "Continue with ChatGPT": "Continuar com o ChatGPT",
+    "Add a key": "Adicionar uma chave",
+    "Hide other providers": "Ocultar outros provedores",
+    "saved": "salvo",
+    "The model's thinking": "Raciocínio do modelo",
+    "Shown as text, as one line each to open, or not at all": "Exibir como texto, como linhas expansíveis ou ocultar",
+    "Text": "Texto",
+    "Hidden": "Oculto",
+    "Conversation": "Conversa",
+    "When a turn ends while you are elsewhere": "Quando uma rodada termina enquanto você está em outro lugar",
+    "A system notification": "Uma notificação do sistema",
+    "Quiet": "Silencioso",
+    "Notify": "Notificar",
+    ["Notifications are blocked for this page: allow them in the browser's settings for this site, then "
+      + "choose Notify again."]:
+      "As notificações desta página estão bloqueadas. Permita notificações para este site nas configurações do "
+      + "navegador e selecione Notificar novamente.",
+    "This browser cannot show notifications.": "Este navegador não pode exibir notificações.",
+    "Nothing spent in this period.": "Nenhum gasto neste período.",
+    "Open in editor": "Abrir no editor",
+    "Automatic compaction": "Compactação automática",
+    "Choose how Freehand looks and works.": "Escolha a aparência e o comportamento do Freehand.",
+    "Select a shortcut and press new keys. Esc cancels.":
+      "Selecione um atalho e pressione as novas teclas. Esc cancela.",
+    "Terminal drawer": "Painel do terminal",
+    "Side panel": "Painel lateral",
+    ["Defaults for new conversations. Existing conversations keep their configuration. Keys stay in Account "
+      + "settings or environment variables, never in the endpoint URL."]:
+      "Padrões para novas conversas. As existentes mantêm a configuração. Guarde as chaves nas configurações da "
+      + "conta ou em variáveis de ambiente, nunca no endereço do endpoint.",
+    ["A session is told their names; the model reaches them from bash with `freehand mcp`, and lists a "
+      + "server's tools only when it wants them."]:
+      "A sessão recebe os nomes. O modelo usa freehand mcp no Bash e lista as ferramentas do servidor quando "
+      + "precisa delas.",
+    ["Instructions you keep for particular kinds of task, one SKILL.md each. A session is told their names "
+      + "and descriptions; the model reads one when the task matches."]:
+      "Instruções para tipos específicos de tarefa, uma por SKILL.md. A sessão recebe os nomes e as descrições; "
+      + "o modelo lê a instrução quando ela se aplica.",
+    ["Install a local SKILL.md or paste text below. Review it before installing. Only user skills are "
+      + "editable here. Project skills stay in their project. No installer is run."]:
+      "Instale um SKILL.md local ou cole o texto abaixo. Revise antes de instalar. Aqui só é possível editar "
+      + "suas próprias habilidades. As do projeto ficam no projeto. Nenhum instalador é executado.",
+    ["Time filters include whole sessions last updated in the period, not exact invoice periods. Provider "
+      + "quota is not exposed by all APIs; no balance is invented here."]:
+      "O filtro inclui sessões inteiras atualizadas no período. Os períodos de cobrança podem ser diferentes. A "
+      + "cota aparece apenas quando o provedor a informa.",
+    "Monthly budget (USD, informational; does not stop models)":
+      "Orçamento mensal (USD, informativo; não interrompe os modelos)",
+    "No budget": "Sem orçamento",
+    "Estimated cost over time": "Custo estimado ao longo do tempo",
+    ["No project folders are persistent, not temporary. Forks can share one folder. Trash still owns its "
+      + "files; only unreferenced workspaces can be cleaned."]:
+      "Pastas de conversas sem projeto são permanentes. Conversas derivadas podem compartilhar uma pasta. A "
+      + "lixeira ainda usa os arquivos. Só é possível limpar áreas de trabalho sem referências.",
+    ["Deleted conversations can be restored with their history, attachments and snapshots. Permanent "
+      + "deletion does not delete their working files."]:
+      "Conversas excluídas podem ser restauradas com o histórico, os anexos e as capturas. A exclusão permanente "
+      + "não apaga os arquivos de trabalho.",
+    ["The terminal has the same sessions: `freehand -c` continues the latest one here, `freehand --resume` "
+      + "picks one."]:
+      "O terminal usa as mesmas sessões: freehand -c continua a mais recente desta pasta; freehand --resume "
+      + "permite escolher uma.",
+    ["Start your dev server in Terminal, then connect here. This does not start commands or proxy "
+      + "credentials. Only local servers are allowed."]:
+      "Inicie o servidor de desenvolvimento no Terminal e conecte aqui. Só são aceitos servidores locais. A "
+      + "conexão não executa comandos nem atua como proxy de credenciais.",
+    "Side-by-side diff": "Comparação lado a lado",
+    "Wrap diff lines": "Quebrar linhas da comparação",
+    "↑ ↓ to choose · Enter to open · Esc to close": "↑ ↓ para escolher · Enter para abrir · Esc para fechar",
+    "Quick switcher results": "Resultados da alternância rápida",
+    "Clear": "Limpar",
+    "Send Ctrl-C": "Enviar Ctrl-C",
+    "Clear the screen": "Limpar a tela",
+    "Hide the terminal": "Ocultar o terminal",
+    "Dismiss": "Dispensar",
+    "Previous match": "Ocorrência anterior",
+    "Next match": "Próxima ocorrência",
+    "Suggestions": "Sugestões",
+    "Details": "Detalhes",
+    "Conversation turns": "Rodadas da conversa",
+    "Conversation preview": "Prévia da conversa",
+    "Only archived sessions": "Apenas sessões arquivadas",
+    "Unarchive": "Desarquivar",
+    "Archived": "Arquivada",
+    "Unarchived": "Desarquivada",
+    "Pinned to the top": "Fixada no topo",
+    "Unpinned": "Desafixada",
+    "Freehand talks to the model service you choose, with your own account or key.":
+      "O Freehand se conecta ao provedor escolhido com a sua conta ou chave.",
+    "Connect a model to send this. Your message stays here until you do.":
+      "Conecte um modelo para enviar. Sua mensagem fica aqui até lá.",
+    "Use your ChatGPT plan": "Usar seu plano do ChatGPT",
+    "Paste an OpenAI API key": "Cole uma chave de API da OpenAI",
+    "Billed to your API account": "Cobrado na sua conta de API",
+    "Paste an Anthropic API key": "Cole uma chave de API da Anthropic",
+    "Claude models": "Modelos Claude",
+    "Other providers": "Outros provedores",
+    "More services": "Mais serviços",
+    "API key": "Chave da API",
+    "Pick the service you have an account with to start.": "Escolha um serviço em que você já tenha conta.",
+    "Freehand talks to the service directly, with your own account or key.":
+      "O Freehand se conecta diretamente ao serviço usando sua conta ou chave.",
+    "DeepSeek, OpenRouter, Gemini, Kimi, Qwen…": "DeepSeek, OpenRouter, Gemini, Kimi, Qwen…",
+    "Do you trust the files in this folder?": "Você confia nos arquivos desta pasta?",
+    "Yes, I trust this folder": "Sim, confio nesta pasta",
+    "No": "Não",
+    "Its AGENTS.md and project skills are loaded": "O AGENTS.md e as habilidades do projeto serão carregados",
+    "Its AGENTS.md and project skills are left out": "O AGENTS.md e as habilidades do projeto serão ignorados",
+    ["Either way, commands run with your permissions: Freehand has no sandbox. Use a container for code you "
+      + "do not trust."]:
+      "Em ambos os casos, os comandos usam suas permissões: o Freehand não tem sandbox. Use um contêiner para "
+      + "código em que você não confia.",
+    "Delete this session?": "Excluir esta sessão?",
+    "A title for this session.": "Um título para esta sessão.",
+    "Archived: out of the list, and found by search": "Arquivada: oculta na lista, mas disponível na busca",
+    "Back in the list": "De volta à lista",
+    "Pinned to the top of the list": "Fixada no topo da lista",
+    "Restored": "Restaurada",
+    "Rewound": "Conversa revertida",
+    "Nothing to revert": "Nada para reverter",
+    "Copy saved": "Cópia salva",
+    "Skill saved": "Habilidade salva",
+    "Sent in place of the earlier message": "Enviada no lugar da mensagem anterior",
+    "This waits until the model is done": "Esta mensagem aguarda o modelo terminar",
+    "Open a session to use this file.": "Abra uma sessão para usar este arquivo.",
+    "Still stopping — try again in a moment": "Ainda interrompendo. Tente novamente em instantes.",
+    "Wait for the attached files to finish reading": "Aguarde a leitura dos arquivos anexados",
+    "Some attachments could not be added. Remove or reattach the failed files before sending.":
+      "Não foi possível adicionar alguns anexos. Remova ou anexe novamente os arquivos com falha antes de "
+      + "enviar.",
+    "Requires a local file path": "Requer o caminho de um arquivo local",
+    "Paths inserted only — file contents are not attached":
+      "Apenas os caminhos foram inseridos. O conteúdo dos arquivos não foi anexado.",
+    "This is the folder Freehand was opened in: it stays":
+      "Esta é a pasta em que o Freehand foi aberto. Ela será mantida.",
+    "This session was deleted (moved to Freehand's trash folder)":
+      "Esta sessão foi excluída (movida para a lixeira do Freehand)",
+    "The sign-in could not start": "Não foi possível iniciar o login",
+    "Choose a unique modified shortcut. Editing and system shortcuts are reserved.":
+      "Escolha uma combinação única com modificadores. Os atalhos de edição e do sistema são reservados.",
+    "Native shortcut settings could not be updated.": "Não foi possível atualizar os atalhos do aplicativo.",
+    "Worktree created. New conversations here have an isolated working folder.":
+      "Diretório de trabalho criado. Novas conversas aqui terão uma pasta isolada.",
+    "Shortcuts": "Atalhos",
+    "Advanced": "Avançado",
+    "Tools": "Ferramentas",
+    "Data": "Dados",
+    "Progress updates": "Atualizações de progresso",
+    "Restart the local service to use progress updates. Reloading the window only refreshes the interface.":
+      "Reinicie o serviço local para usar as atualizações de progresso. Recarregar a janela só atualiza a "
+      + "interface.",
+    ["Restart the local service to use progress updates. Reloading the window only refreshes the interface. "
+      + "Stop and restart freehand web, then reopen its address."]:
+      "Para usar as atualizações de progresso, pare e reinicie o freehand web e abra seu endereço novamente. "
+      + "Recarregar a janela só atualiza a interface.",
+    "Restart required": "É preciso reiniciar",
+    "Progress updates saved": "Preferência de progresso salva",
+    "Apply progress updates to": "Aplicar as atualizações de progresso a",
+    "Brief updates before tools, at key findings and when work goes quiet. On by default.":
+      "Mensagens breves antes de usar ferramentas, ao descobrir algo relevante e quando o trabalho fica sem "
+      + "notícias. Ativado por padrão.",
+    "Next question": "Próxima pergunta",
+    "Enable next-question suggestions?": "Ativar sugestões de próxima pergunta?",
+    "Enable suggestions": "Ativar sugestões",
+    "Next-question suggestions saved": "Preferência de sugestões salva",
+    "Apply next-question suggestions to": "Aplicar as sugestões de próxima pergunta a",
+    "Suggested next message": "Sugestão de próxima mensagem",
+    ["A suggested next message after a reply. Tab or → accepts; nothing is sent automatically. Off by "
+      + "default."]:
+      "Sugere uma mensagem após a resposta. Aceite com Tab ou →. Nada é enviado automaticamente. Desativado por "
+      + "padrão.",
+    ["This may increase your costs. Each suggestion sends recent conversation text to this conversation's "
+      + "model in a separate request, not included in its cost counter. Cancelling cannot undo tokens already "
+      + "billed. Suggestions never send themselves."]:
+      "As sugestões podem aumentar seus custos. Cada uma envia trechos recentes da conversa ao modelo atual em "
+      + "uma requisição separada, fora do contador de custos da conversa. Cancelar não estorna tokens já cobrados. "
+      + "Nenhuma sugestão é enviada como mensagem sem sua ação.",
+    ["Restart the local service to use next-question suggestions. Reloading the window only refreshes the "
+      + "interface."]:
+      "Reinicie o serviço local para usar as sugestões de próxima pergunta. Recarregar a janela só atualiza a "
+      + "interface.",
+    ["Restart the local service to use next-question suggestions. Reloading the window only refreshes the "
+      + "interface. Stop and restart freehand web, then reopen its address."]:
+      "Para usar as sugestões de próxima pergunta, pare e reinicie o freehand web e abra seu endereço novamente. "
+      + "Recarregar a janela só atualiza a interface.",
+    "Applies after the current turn": "Entra em vigor após a rodada atual",
+    "This conversation and new ones": "Esta conversa e as novas",
+    "How conversations behave, and when Freehand asks for your attention.":
+      "Como as conversas funcionam e quando o Freehand chama sua atenção.",
+    "Theme, type and spacing. The theme follows you to every window.":
+      "Tema, fonte e espaçamento. O tema vale para todas as janelas.",
+    "Keys for what you do most. Choose one and press the new keys.":
+      "Atalhos para as ações mais usadas. Escolha um e pressione a nova combinação.",
+    "The services that run your models. Keys stay on this computer.":
+      "Serviços que executam seus modelos. As chaves ficam neste computador.",
+    "What happens when a long conversation outgrows the model's context window.":
+      "O que acontece quando uma conversa excede a janela de contexto do modelo.",
+    "Tools from MCP servers. The model reaches them from bash with freehand mcp.":
+      "Ferramentas de servidores MCP. O modelo as usa no Bash com freehand mcp.",
+    "Instructions you keep for particular kinds of task, read by the model when one matches.":
+      "Instruções para tipos específicos de tarefa. O modelo as lê quando se aplicam.",
+    "What your conversations cost, estimated from the tokens they used.":
+      "Custo das conversas, estimado pelos tokens usados.",
+    "Folders Freehand made so a conversation could work apart from your checkout.":
+      "Pastas criadas pelo Freehand para que uma conversa trabalhe fora do seu diretório do Git.",
+    "Deleted conversations, with their history, until you delete them for good.":
+      "Conversas excluídas e seu histórico, até a exclusão definitiva.",
+    "Defaults for new conversations: protocol, endpoint and limits.":
+      "Padrões das novas conversas: protocolo, endpoint e limites.",
+    "The model new conversations use, and how Freehand reaches it. Open conversations keep theirs.":
+      "Modelo das novas conversas e forma de conexão ao serviço. Conversas abertas mantêm seu modelo.",
+    "Sign in or save a key once; every connection to that service uses it. Keys stay on this computer.":
+      "Entre na conta ou salve uma chave uma vez para todas as conexões do serviço. As chaves ficam neste "
+      + "computador.",
+    "Accounts and keys": "Contas e chaves",
+    "More providers": "Mais provedores",
+    "Fewer providers": "Menos provedores",
+    "New conversations": "Novas conversas",
+    "Service": "Serviço",
+    "Change…": "Alterar…",
+    "From environment": "Do ambiente",
+    "Saved": "Salvo",
+    "Signed in": "Sessão iniciada",
+    "New conversations use": "Novas conversas usam",
+    "Default": "Padrão",
+    "Make default": "Definir como padrão",
+    "Save and make default": "Salvar e definir como padrão",
+    "Advanced…": "Avançado…",
+    "Custom endpoint": "Endpoint personalizado",
+    "Your gateway": "Seu gateway",
+    "Protocol, endpoint and limits": "Protocolo, endpoint e limites",
+    "New conversations use this service": "Novas conversas usam este serviço",
+    "New conversations will use this service": "Novas conversas usarão este serviço",
+    "Remove the saved key?": "Remover a chave salva?",
+    "key removed": "chave removida",
+    ["Pick another service below with Make default. Conversations already open keep the one they started "
+      + "with."]:
+      "Escolha outro serviço abaixo com Definir como padrão. Conversas já abertas mantêm o serviço com que "
+      + "começaram.",
+    ["Keys are kept in auth.json in Freehand's home, readable by your account only, and never shown again "
+      + "once saved."]:
+      "As chaves ficam no auth.json da pasta do Freehand, acessível apenas pela sua conta. Depois de salvas, "
+      + "elas não voltam a ser exibidas.",
+    "As text, as a title you can open, or not at all": "Exibir como texto, como título expansível ou ocultar",
+    "Open files in": "Abrir arquivos em",
+    "The editor that Open in editor uses": "Editor usado pela ação Abrir no editor",
+    "When a reply is ready": "Quando uma resposta estiver pronta",
+    "A notification, while you are in another window or conversation":
+      "Uma notificação enquanto você estiver em outra janela ou conversa",
+    "Notify when a reply is ready": "Notificar quando houver uma resposta",
+    ["Notifications are blocked for this page: allow them in the browser's settings for this site, then "
+      + "turn this on again."]:
+      "As notificações desta página estão bloqueadas. Permita notificações para este site nas configurações do "
+      + "navegador e ative a opção novamente.",
+    "Servers": "Servidores",
+    "No MCP servers yet.": "Ainda não há servidores MCP.",
+    "How the model refers to it": "Como o modelo se refere a ele",
+    "Command or address": "Comando ou endereço",
+    "What starts it, or its http(s) address": "Comando de inicialização ou endereço HTTP(S)",
+    "Environment": "Ambiente",
+    "NAME=VALUE pairs (headers, for an address)": "Pares NAME=VALUE (cabeçalhos, no caso de um endereço)",
+    "Add server": "Adicionar servidor",
+    "Ask the server which tools it offers": "Perguntar ao servidor quais ferramentas ele oferece",
+    "Asking…": "Consultando…",
+    "It answers, and offers no tools.": "O servidor responde, mas não oferece ferramentas.",
+    "From this project": "Deste projeto",
+    "Instructions for every conversation": "Instruções para todas as conversas",
+    "Where things are": "Onde encontrar os dados",
+    ["The terminal has the same conversations: freehand -c continues the latest one here, freehand --resume "
+      + "picks one."]:
+      "O terminal usa as mesmas conversas: freehand -c continua a mais recente desta pasta; freehand --resume "
+      + "permite escolher uma.",
+    "No changes yet": "Ainda não há alterações",
+    "Nothing changed": "Nada mudou",
+    "Changes are not tracked here": "As alterações não são rastreadas aqui",
+    "Side by side": "Lado a lado",
+    "Wrap long lines": "Quebrar linhas longas",
+    "Its own folder": "Pasta própria",
+    "Search projects": "Buscar projetos",
+    "Choose a project": "Escolher um projeto",
+    "No project matches": "Nenhum projeto encontrado",
+    "New conversation here": "Nova conversa aqui",
+    "Preview a local site": "Visualizar um site local",
+    "Open a terminal": "Abrir um terminal",
+    "Load again": "Recarregar",
+    "Open in your browser": "Abrir no navegador",
+    "As wide as the panel": "Largura do painel",
+    "As wide as a phone": "Largura de celular",
+    "Development server URL": "URL do servidor de desenvolvimento",
+    "Nothing to commit": "Nada para incluir no commit",
+    "Git actions": "Ações do Git",
+    "Close (Esc)": "Fechar (Esc)",
+    "Show": "Mostrar",
+    "Sort by": "Ordenar por",
+    "View options and actions": "Opções de exibição e ações",
+    "Folder actions": "Ações da pasta",
+    "Filter this folder": "Filtrar esta pasta",
+    "Check again": "Verificar novamente",
+    "Connection check": "Verificação da conexão",
+    "Check connection": "Verificar conexão",
+    "Lists models using the saved address and credentials.": "Lista os modelos do endereço e das credenciais salvos.",
+    "Saved · ": "Salvo · ",
+    "Checking connection…": "Verificando conexão…",
+    "No models listed; a model ID can still be entered manually.":
+      "Nenhum modelo listado. Ainda é possível digitar o ID de um modelo.",
+    "No conversation yet": "Ainda não há uma conversa",
+    "A conversation's files, Git and preview show here. Starting one does not call a model.":
+      "Os arquivos, o Git e a prévia de uma conversa aparecem aqui. Iniciar uma conversa não chama um modelo.",
+    "Start a conversation": "Iniciar uma conversa",
+    "Describe the change you want. It will be added to your draft, not sent automatically.":
+      "Descreva a alteração desejada. Seu comentário vai para o rascunho e não é enviado automaticamente.",
+    "Feedback added to draft": "Comentário adicionado ao rascunho",
+    "Weekly limit": "Limite semanal",
+    "Limit": "Limite",
+    "Install Codex CLI…": "Instalar Codex CLI…",
+    "Install the Codex CLI?": "Instalar o Codex CLI?",
+    "Install": "Instalar",
+    "Codex CLI was not installed.": "O Codex CLI não foi instalado.",
+    "Manage usage ↗": "Gerenciar uso ↗",
+    "Unknown model": "Modelo desconhecido",
+    "No price": "Sem preço",
+    "Nothing here matches.": "Nenhum resultado encontrado.",
+    "This folder is empty.": "Esta pasta está vazia.",
+    "Open working folder": "Abrir pasta de trabalho",
+    "Move to project…": "Mover para projeto…",
+    "Detached HEAD": "HEAD destacado",
+    "Up to date": "Em dia",
+    "No upstream": "Sem branch remoto vinculado",
+    "No textual difference.": "Nenhuma diferença textual.",
+    "Diff truncated": "Comparação cortada",
+    "A blank page? The server may refuse to be framed: open it in your browser.":
+      "Página em branco? O servidor pode bloquear a incorporação. Abra a página no navegador.",
+    "Start your dev server in a ": "Inicie o servidor de desenvolvimento em um ",
+    "Mark all reviewed": "Marcar tudo como revisado",
+    "just now": "agora há pouco",
+    "Working in another window": "Trabalhando em outra janela",
+    "Writing a reply": "Escrevendo uma resposta",
+    "Retrying…": "Tentando novamente…",
+    "Compacting the context…": "Compactando o contexto…",
+    "Working…": "Trabalhando…",
+    "Done": "Concluído",
+    "Failed": "Falhou",
+    "Interrupted": "Interrompido",
+    "Idle": "Ocioso",
+    "Marked as reviewed": "Marcada como revisada",
+    "Nothing running": "Nada em execução",
+    "Nothing failed": "Nenhuma falha",
+    "All caught up": "Tudo em dia",
+    "No conversations": "Nenhuma conversa",
+    "Conversations that are working appear here, with what they are doing.":
+      "As conversas em andamento aparecem aqui, com o que estão fazendo.",
+    "Reviewed ones leave this list; All still has them.": "Conversas revisadas saem desta lista e continuam em Todos.",
+    "Space used": "Espaço usado",
+    "Folders": "Pastas",
+    "Not used by a conversation": "Sem conversa vinculada",
+    "Permanently remove workspace": "Remover a área de trabalho permanentemente",
+    "No workspaces yet.": "Ainda não há áreas de trabalho.",
+    "A project folder is yours and is never cleaned up here. A workspace of a conversation in ":
+      "As pastas dos seus projetos são suas e não são limpas aqui. A área de trabalho de uma conversa na ",
+    "7 days": "7 dias",
+    "This year": "Este ano",
+    "Period": "Período",
+    "Covered by your plan this month, at API prices": "Coberto pelo seu plano neste mês, a preços de API",
+    "Covered by your plan in the last 7 days, at API prices":
+      "Coberto pelo seu plano nos últimos 7 dias, a preços de API",
+    "Covered by your plan this year, at API prices": "Coberto pelo seu plano neste ano, a preços de API",
+    "Spent this month": "Gasto neste mês",
+    "Spent in the last 7 days": "Gasto nos últimos 7 dias",
+    "Spent this year": "Gasto neste ano",
+    "the same days last month": "os mesmos dias do mês passado",
+    "the 7 days before": "os 7 dias anteriores",
+    "the same days last year": "os mesmos dias do ano passado",
+    "Nothing used on this plan in this period.": "Nenhum uso deste plano no período.",
+    "Per conversation": "Por conversa",
+    "Input tokens": "Tokens de entrada",
+    "Output tokens": "Tokens de saída",
+    "By model": "Por modelo",
+    "Some models have no known price, so the totals leave them out.":
+      "Alguns modelos não têm preço conhecido e ficam de fora dos totais.",
+    "Plan limits": "Limites do plano",
+    "All services": "Todos os serviços",
+    "A conversation counts in the period it was last used in, whole; this is not an invoice. Not every ":
+      "Cada conversa conta por inteiro no período em que foi usada pela última vez. Isto não é uma fatura. Nem "
+      + "todo ",
+    "Delete for good?": "Excluir definitivamente?",
+    "Delete permanently": "Excluir permanentemente",
+    "Restoring brings back the history, attachments and snapshots. Deleting for good does not ":
+      "Restaurar recupera o histórico, os anexos e as capturas. Excluir definitivamente não ",
+    "Auto": "Automático",
+    "Start at (tokens)": "Iniciar em (tokens)",
+    "Headroom (tokens)": "Margem (tokens)",
+    "Keep recent (tokens)": "Preservar recentes (tokens)",
+    "Per-model overrides (JSON)": "Ajustes por modelo (JSON)",
+    "When to summarize": "Quando resumir",
+    "Start at": "Iniciar em",
+    "Tokens in context. Empty: the window, less the headroom":
+      "Tokens no contexto. Em branco: tamanho da janela menos a margem.",
+    "Headroom": "Margem",
+    "Kept free for the model's reply": "Reserva livre para a resposta do modelo",
+    "Keep recent": "Preservar recentes",
+    "The newest messages, kept word for word": "Mantém o texto original das mensagens mais recentes",
+    "Per-model overrides": "Ajustes por modelo",
+    "Apply to": "Aplicar a",
+    "Context settings saved": "Configurações de contexto salvas",
+    "Defaults saved for new conversations": "Padrões salvos para novas conversas",
+    "Summarize automatically": "Resumir automaticamente",
+    "Off: the model manages its own context. On: older ":
+      "Desativado: o modelo gerencia seu contexto. Ativado: mensagens mais antigas ",
+    "A summary loses detail and costs tokens of its own. A start above the window, less the headroom, ":
+      "O resumo perde detalhes e também consome tokens. Um limite acima do tamanho da janela, descontada a "
+      + "margem, ",
+    "Back to Models": "Voltar para Modelos",
+    "Ready": "Pronto",
+    "Needs you to sign in": "É preciso entrar na conta",
+    "Needs an API key": "É preciso informar uma chave da API",
+    "No model is set up yet. Pick a service below to start.":
+      "Nenhum modelo foi configurado. Escolha um serviço abaixo para começar.",
+    "Add connection": "Adicionar conexão",
+    "Your connections": "Suas conexões",
+    "New conversations use this connection": "Novas conversas usam esta conexão",
+    "Key": "Chave",
+    "Not needed for this service.": "Este serviço não exige chave.",
+    "Signed in with your Copilot subscription.": "Sessão iniciada com sua assinatura do Copilot.",
+    "Requires the optional official SDK; uses your Copilot subscription.":
+      "Requer o SDK oficial opcional e usa sua assinatura do Copilot.",
+    "Sign in with GitHub": "Entrar com o GitHub",
+    "ChatGPT": "ChatGPT",
+    "Signed in with your ChatGPT plan.": "Sessão iniciada com seu plano do ChatGPT.",
+    "Sign in with your ChatGPT plan to use it.": "Entre com seu plano do ChatGPT para usá-lo.",
+    "Sign in with ChatGPT": "Entrar com o ChatGPT",
+    "Google Cloud sign-in": "Entrar no Google Cloud",
+    "Found on this computer.": "Encontrado neste computador.",
+    "Run `gcloud auth application-default login`, and install freehand-ai[vertex].":
+      "Execute gcloud auth application-default login e instale freehand-ai[vertex].",
+    "Paste your API key": "Cole sua chave da API",
+    "Save key": "Salvar chave",
+    "Key saved": "Chave salva",
+    "From your environment.": "Do seu ambiente.",
+    "Saved on this computer.": "Salvo neste computador.",
+    "Paste the key from your account with this service.": "Cole a chave da sua conta neste serviço.",
+    "Service default": "Padrão do serviço",
+    "Other model…": "Outro modelo…",
+    "Model ID": "ID do modelo",
+    "Model saved": "Modelo salvo",
+    "Model list": "Lista de modelos",
+    "Filter models": "Filtrar modelos",
+    "Add model ID": "Adicionar ID de modelo",
+    "Save list": "Salvar lista",
+    "Model list saved": "Lista de modelos salva",
+    "Use the service's list": "Usar a lista do serviço",
+    "Saved list removed; pickers ask the service again":
+      "Lista salva removida. A seleção voltará a consultar o serviço.",
+    "Tick the models to offer — up to 1000.": "Marque até 1.000 modelos para disponibilizar.",
+    "Each model ID is at most 1000 characters.": "O ID de cada modelo pode ter até 1.000 caracteres.",
+    "The list is too large to save.": "A lista é grande demais para salvar.",
+    "No saved list to remove": "Nenhuma lista salva para remover",
+    "not listed by the service": "não listado pelo serviço",
+    "No saved list — pickers ask the service": "Nenhuma lista salva. A seleção consulta o serviço.",
+    "Choose a model to start using this connection.": "Escolha um modelo para começar a usar esta conexão.",
+    "Loading the models this service offers…": "Carregando os modelos oferecidos pelo serviço…",
+    "Choose Other model to type a model ID.": "Selecione Outro modelo para digitar um ID de modelo.",
+    "Pick one, or choose Other model to type one.": "Escolha um modelo ou selecione Outro modelo para digitar o ID.",
+    "Thinking": "Raciocínio",
+    "How hard the model thinks before it answers.": "Quanto o modelo raciocina antes de responder.",
+    "Advanced settings": "Configurações avançadas",
+    "Delete connection": "Excluir conexão",
+    "Delete connection?": "Excluir conexão?",
+    "Only this saved connection is removed. Existing conversations and saved keys are kept.":
+      "Apenas esta conexão salva será removida. As conversas existentes e as chaves salvas serão mantidas.",
+    "Add a connection": "Adicionar uma conexão",
+    "Choose the service you have an account with.": "Escolha um serviço em que você tenha conta.",
+    "Your Copilot subscription, official SDK": "Sua assinatura do Copilot com o SDK oficial",
+    "Your ChatGPT plan, no key": "Seu plano do ChatGPT, sem chave",
+    "Runs on this computer": "Executa neste computador",
+    "Any compatible endpoint": "Qualquer endpoint compatível",
+    "Google Cloud sign-in, no key": "Login do Google Cloud, sem chave",
+    "Other services": "Outros serviços",
+    "e.g. Work gateway": "Ex.: gateway de trabalho",
+    "How it is listed here.": "Como ele aparece na lista.",
+    "Address": "Endereço",
+    "The service's API address, usually ending in /v1.": "Endereço da API do serviço, geralmente terminado em /v1.",
+    "OpenAI compatible": "Compatível com OpenAI",
+    "Speaks": "Protocolo",
+    "Where it runs on this computer.": "Onde é executado neste computador.",
+    "Region": "Região",
+    "Where your account's models are enabled, like us-east-1.":
+      "Onde os modelos da sua conta estão habilitados, como us-east-1.",
+    "Resource": "Recurso",
+    "Your resource's name, as it appears in its endpoint address.":
+      "Nome do recurso conforme aparece no endereço do endpoint.",
+    "Project": "Projeto",
+    "Your Google Cloud project's ID, as `gcloud config get project` shows it.":
+      "ID do projeto no Google Cloud, conforme mostrado por gcloud config get project.",
+    "Deployment": "Implantação",
+    "The name the model was given when it was deployed.": "Nome dado ao modelo na implantação.",
+    "Already on this computer; leave empty to use it.": "Já está neste computador. Deixe em branco para usar.",
+    "Found on this computer; requests are signed with it.":
+      "Encontrado neste computador. Usado para assinar as requisições.",
+    "Use for new conversations": "Usar para novas conversas",
+    "Enter the deployment's name.": "Informe o nome da implantação.",
+    "Enter the service's address.": "Informe o endereço do serviço.",
+    "Connection added": "Conexão adicionada",
+    "Authorize with a GitHub device code. Requires freehand-ai[copilot].":
+      "Autorize com um código de dispositivo do GitHub. Requer freehand-ai[copilot].",
+    "Opens ChatGPT in your browser to sign in.": "Abre o ChatGPT no navegador para você entrar.",
+    "Freehand runs the official Copilot runtime with its ": "O Freehand executa o ambiente oficial do Copilot com seu ",
+    "Starting sign-in…": "Iniciando login…",
+    "Open sign-in page": "Abrir página de login",
+    "Finish signing in in your browser.": "Conclua o login no navegador.",
+    "Sign-in timed out. Try again.": "O tempo para entrar se esgotou. Tente novamente.",
+    "Shell environment policy": "Política do ambiente do shell",
+    "Which variables commands see (JSON)": "Variáveis visíveis aos comandos (JSON)",
+    "The shell environment policy must be JSON.": "A política do ambiente do shell precisa estar em JSON.",
+    "Saved for new conversations": "Salvo para novas conversas",
+    "Commands and network": "Comandos e rede",
+    "Command timeout": "Tempo limite do comando",
+    "How long one shell command may run": "Tempo máximo de execução de um comando do shell",
+    "Request retries": "Novas tentativas de requisição",
+    "When a request fails": "Quando uma requisição falha",
+    "Reconnects": "Reconexões",
+    "When a reply's stream breaks": "Quando o fluxo de uma resposta é interrompido",
+    "Silence before reconnecting": "Tempo sem resposta antes de reconectar",
+    "Retry wait budget": "Limite de espera para novas tentativas",
+    "Optional; excludes request time": "Opcional; não inclui o tempo da requisição",
+    "Wait for the network": "Aguardar a rede",
+    "Keep retrying while the connection is down": "Continuar tentando enquanto a conexão estiver indisponível",
+    "New conversations use these.": "Esses padrões valem para novas conversas.",
+    "Discard unsaved changes?": "Descartar alterações não salvas?",
+    "The saved connection will not change.": "A conexão salva não será alterada.",
+    "Discard changes": "Descartar alterações",
+    "Key from environment": "Chave do ambiente",
+    "No key needed": "Não exige chave",
+    "Sign in below": "Entre abaixo",
+    "Needs a key": "Precisa de uma chave",
+    "New connection": "Nova conexão",
+    "Not saved yet": "Ainda não foi salva",
+    "Save or cancel your changes first.": "Primeiro, salve ou cancele as alterações.",
+    "Edit this connection": "Editar esta conexão",
+    "Cancel changes": "Cancelar alterações",
+    "Automatic": "Automático",
+    "No authentication": "Sem autenticação",
+    "Leave empty to keep the saved key": "Deixe em branco para manter a chave salva",
+    "Use Continue with ChatGPT in Accounts and keys below to sign in. ":
+      "Use Continuar com o ChatGPT em Contas e chaves abaixo para entrar. ",
+    "Any model ID the service offers; empty uses its default.":
+      "Qualquer ID de modelo oferecido pelo serviço. Em branco, usa o padrão.",
+    "Exact model ID. Custom IDs are welcome; empty uses the service default.":
+      "ID exato do modelo. Aceita IDs personalizados. Em branco, usa o padrão do serviço.",
+    "A level your model supports, such as low, medium or high.": "Nível aceito pelo modelo, como low, medium ou high.",
+    "Inherit connection": "Usar a configuração da conexão",
+    "Unspecified (server default)": "Não especificado (padrão do servidor)",
+    "Standard (default)": "Padrão",
+    "Priority (fast mode)": "Prioritário (modo rápido)",
+    "Automatic (auto)": "Automático (auto)",
+    "Processing tier": "Nível de processamento",
+    ["Unspecified sends no tier. Model and effort stay unchanged. Availability and pricing depend on the "
+      + "service; "]:
+      "A opção Não especificado omite o nível. O modelo e o esforço são mantidos. A disponibilidade e o preço "
+      + "dependem do serviço. ",
+    "How Freehand talks to the service": "Como o Freehand se conecta ao serviço",
+    "Endpoint": "Endpoint",
+    "Empty: the service's own. OpenAI APIs usually include /v1.":
+      "Em branco, usa o endereço do serviço. As APIs da OpenAI geralmente incluem /v1.",
+    "Automatic prefers ChatGPT on OpenAI's own endpoint. ":
+      "O modo automático dá preferência ao ChatGPT no endpoint oficial da OpenAI. ",
+    "Key variable": "Variável da chave",
+    "Environment first, then saved credentials. ": "Primeiro o ambiente, depois as credenciais salvas. ",
+    "From the environment variable": "Da variável de ambiente",
+    "Saved on this computer. Paste a new one to replace it.":
+      "Salva neste computador. Cole uma nova chave para substituí-la.",
+    "Needed before this connection can be used.": "Necessária para usar esta conexão.",
+    "Optional replacement. Stored in auth.json, not config.json. ":
+      "Substituição opcional. A chave fica no auth.json e não no config.json. ",
+    "Remove saved key": "Remover chave salva",
+    ["Applied when saving. Shared key variables affect other connections too; environment variables stay "
+      + "unchanged."]:
+      "A remoção é aplicada ao salvar. Variáveis de chave compartilhadas afetam outras conexões. As variáveis de "
+      + "ambiente não mudam.",
+    "Tokens available for context. Your entry overrides the connection's catalog defaults.":
+      "Tokens disponíveis para contexto. Este valor tem prioridade sobre os padrões do catálogo da conexão.",
+    "Maximum tokens per reply. ChatGPT sign-in ignores this setting.":
+      "Máximo de tokens por resposta. O login com ChatGPT ignora esta configuração.",
+    "Model limits filled in · Saved for this model only. Your entries are kept; service limits may differ.":
+      "Limites preenchidos e salvos apenas para este modelo. Seus valores são mantidos. Os limites do serviço "
+      + "podem ser diferentes.",
+    "This model inherits connection defaults. Empty output uses the runtime default.":
+      "Este modelo herda os padrões da conexão. Se o limite de saída estiver vazio, vale o padrão do ambiente de "
+      + "execução.",
+    "Your manual limits are kept. You can also set limits for individual models below.":
+      "Seus limites manuais são mantidos. Você também pode definir limites por modelo abaixo.",
+    "Could not read the local catalog. You can still enter limits manually.":
+      "Não foi possível ler o catálogo local. Você ainda pode informar os limites manualmente.",
+    "No limits in the local catalog. Enter your service's limits, or leave empty for defaults.":
+      "O catálogo local não tem limites. Informe os limites do serviço ou deixe em branco para usar os padrões.",
+    "Choose or type a model ID to fill limits from the local catalog. No network lookup is needed.":
+      "Escolha ou digite um ID de modelo para preencher os limites com o catálogo local. A consulta não usa a "
+      + "rede.",
+    "Gateway (JSON)": "Gateway (JSON)",
+    "Uses api_base, api_key_env, accounts and optional anthropic_api_base. Overrides the endpoint; ":
+      "Usa api_base, api_key_env, accounts e, opcionalmente, anthropic_api_base. Sobrescreve o endpoint. ",
+    "Chat Completions only. For example: {\"temperature\": 0.7}. Not applied to Responses or Anthropic.":
+      "Apenas Chat Completions. Exemplo: {\"temperature\": 0.7}. Não se aplica a Responses ou à Anthropic.",
+    "Settings for one model ID of this connection. Empty fields use the connection's own.":
+      "Configurações de um ID de modelo nesta conexão. Campos vazios usam os valores da conexão.",
+    "Extra parameters (Chat only, JSON)": "Parâmetros extras (só para Chat, JSON)",
+    "Remove model override": "Remover ajuste do modelo",
+    "Add model override": "Adicionar ajuste por modelo",
+    "Choose a model…": "Escolha um modelo…",
+    "From this saved connection. You can also type a custom ID below.":
+      "Modelos desta conexão salva. Você também pode digitar um ID personalizado abaixo.",
+    "Load models": "Carregar modelos",
+    "Save connection changes before loading models.": "Salve as alterações da conexão antes de carregar os modelos.",
+    "Save this connection before loading models.": "Salve a conexão antes de carregar os modelos.",
+    "No models listed. You can still enter a custom ID.":
+      "Nenhum modelo listado. Você ainda pode informar um ID personalizado.",
+    "The selected model changed. Review its limits and save again.":
+      "O modelo selecionado mudou. Revise os limites e salve novamente.",
+    "Each override needs a unique model ID.": "Cada ajuste precisa de um ID de modelo exclusivo.",
+    "Extra parameters must be valid JSON.": "Os parâmetros extras devem estar em JSON válido.",
+    "Use an uppercase key variable, such as CUSTOM_API_KEY.":
+      "Use uma variável de chave em maiúsculas, como CUSTOM_API_KEY.",
+    "ChatGPT sign-in is only for the official OpenAI Responses endpoint.":
+      "O login com o ChatGPT só funciona no endpoint oficial da OpenAI Responses.",
+    "Defaults saved, but the key was not saved: ": "Os padrões foram salvos, mas não foi possível salvar a chave: ",
+    "Connection saved": "Conexão salva",
+    "A known service, or any compatible endpoint.": "Um serviço conhecido ou qualquer endpoint compatível.",
+    "Endpoint and authentication": "Endpoint e autenticação",
+    "Letters, digits and dashes": "Letras, números e hífens",
+    "Write a skill": "Escrever uma habilidade",
+    "Review a skill before you save it: conversations follow it.":
+      "Revise a habilidade antes de salvar. As conversas seguirão suas instruções.",
+    "Your skills": "Suas habilidades",
+    "Import…": "Importar…",
+    "No skills yet. Write one, or import a SKILL.md.": "Ainda não há habilidades. Escreva uma ou importe um SKILL.md.",
+    "System follows your computer's light or dark setting":
+      "A opção Sistema segue a configuração clara ou escura do computador",
+    "Room between lines of lists and messages": "Espaço entre linhas de listas e mensagens",
+    "Of conversations and the message box": "Das conversas e do campo de mensagem",
+    "Of Freehand's own words; the model answers in yours": "Dos textos do Freehand. O modelo responde no seu idioma.",
+    "Show or hide the sidebar": "Mostrar ou ocultar a barra lateral",
+    "Choose, then press the new keys. Esc keeps this one.":
+      "Selecione e pressione a nova combinação. Esc mantém o atalho atual.",
+    "Restore defaults": "Restaurar padrões",
+    "Diagnostics": "Diagnóstico",
+    "The service's state for a bug report, without your files or ":
+      "Estado do serviço para relatar um erro, sem seus arquivos ou ",
+    "The message box": "Campo de mensagem",
+    "What you are writing is saved as you type": "O texto é salvo enquanto você digita",
+    "Drafts saved": "Rascunhos salvos",
+    "Restart the service": "Reiniciar o serviço",
+    "Running turns stop a ": "As rodadas em execução param; um ",
+    "Updates": "Atualizações",
+    "Configuration": "Configuração",
+    "Valid": "Válida",
+    "Invalid": "Inválida",
+    "Back up and reset…": "Fazer backup e redefinir…",
+    "Local service": "Serviço local",
+    "Status": "Status",
+    "Healthy · idle": "Em funcionamento · ocioso",
+    "Process": "Processo",
+    "Available": "Disponível",
+    "Not found": "Não encontrado",
+    "Storage": "Armazenamento",
+    "Help": "Ajuda",
+    "Choose a project first.": "Escolha um projeto primeiro.",
+    "Hide the side panel": "Ocultar o painel lateral",
+    "Show the side panel: changes, files, Git, preview": "Mostrar o painel lateral: alterações, arquivos, Git e prévia",
+    "Git actions…": "Ações do Git…",
+    "Project scripts…": "Scripts do projeto…",
+    "Committed": "Commit criado",
+    "Commit and push?": "Criar commit e enviar?",
+    "Commit & push": "Criar commit e enviar",
+    "Committed and pushed": "Commit criado e enviado",
+    "with the GitHub CLI (gh)": "com o GitHub CLI (gh)",
+    "on the repository's web page, where you write it": "na página do repositório, onde você pode escrevê-lo",
+    "Open a pull request?": "Abrir um pull request?",
+    "Pull request opened": "Pull request aberto",
+    "Opened the pull request page": "Página do pull request aberta",
+    "Push?": "Enviar ao remoto?",
+    "Pushed": "Enviado",
+    "Pull?": "Puxar do remoto?",
+    "Pulled": "Atualizado a partir do remoto",
+    "Merge into the main folder?": "Mesclar na pasta principal?",
+    "Merge": "Mesclar",
+    "Commit all changes…": "Criar commit com todas as alterações…",
+    "View pull request": "Ver pull request",
+    "Create pull request…": "Criar pull request…",
+    "Open the Git panel": "Abrir o painel do Git",
+    "Name (Dev server)": "Nome (servidor de desenvolvimento)",
+    "Run in new worktrees": "Executar nos novos diretórios de trabalho",
+    "Add a script": "Adicionar um script",
+    "Project scripts": "Scripts do projeto",
+    "Commands you run often in this ": "Comandos que você executa com frequência neste ",
+    "Scripts saved": "Scripts salvos",
+    "New worktree": "Novo diretório de trabalho",
+    "detached": "destacado",
+    "worktree": "diretório de trabalho",
+    "Use worktree": "Usar diretório de trabalho",
+    "Choose a branch": "Escolher um branch",
+    "Search branches": "Buscar branches",
+    "No branches match": "Nenhum branch encontrado",
+    "No other branches": "Nenhum outro branch",
+    "Where the conversation works": "Onde a conversa trabalha",
+    "Local": "Local",
+    "New worktree from another branch": "Novo diretório de trabalho de outro branch",
+    "changed": "alterado",
+    "New branch…": "Novo branch…",
+    "New branch": "Novo branch",
+    "Create": "Criar",
+    "Close this terminal": "Fechar este terminal",
+    "Exited": "Encerrado",
+    "A terminal belongs to a conversation. Send a first message, or create one.":
+      "O terminal pertence a uma conversa. Envie a primeira mensagem ou crie uma conversa.",
+  };
+  const ptPatterns = new Map([
+    ["^(?:The files could not be restored: )?Cannot restore files: nested Git repository at ([\\s\\S]+)\\. "
+      + "The checkpoint does not contain its files or history\\. No files were changed; checkpoints were "
+      + "kept\\. Restore other files individually or use Git for this repository\\.$",
+      "Não foi possível restaurar os arquivos: há um repositório Git aninhado em “$1”. O ponto de "
+      + "restauração não contém seus arquivos nem seu histórico. Nenhum arquivo foi alterado e os pontos de "
+      + "restauração foram mantidos. Restaure os outros arquivos individualmente ou use Git neste repositório."],
+    ["^Read only · (.+)$", "Somente leitura · $1"],
+    ["^Retrying in (\\d+)s$", "Nova tentativa em $1 s"],
+    ["^Reconnecting (\\d+\\/\\d+)$", "Reconectando ($1)"],
+    ["^Retrying request (\\d+\\/\\d+)$", "Tentando a requisição novamente ($1)"],
+    ["^Retrying empty reply (\\d+\\/\\d+)$", "Tentando novamente após resposta vazia ($1)"],
+    ["^Changes since “(.+)”$", "Alterações desde “$1”"],
+    ["^(\\d+) files? · $", "$1 arquivos · "],
+    ["^ since “(.+)”$", " desde “$1”"],
+    ["^Worked for (.+)$", "Trabalhou por $1"],
+    ["^(\\d+) commands?$", "$1 comandos"],
+    ["^(\\d+) failed$", "$1 com falha"],
+    ["^(\\d+) stopped$", "$1 interrompidos"],
+    ["^Ran (\\d+) commands?$", "Executou $1 comandos"],
+    ["^· (\\d+) failed$", "· $1 com falha"],
+    ["^(\\d+) files? changed$", "$1 arquivos alterados"],
+    ["^(\\d+) files?$", "$1 arquivos"],
+    ["^Show (\\d+) more$", "Mostrar mais $1"],
+    ["^(\\d+)m$", "$1 min"],
+    ["^(\\d+)h$", "$1 h"],
+    ["^(.+)\\nEither way, commands run with your permissions: Freehand has no sandbox\\. Use a container "
+      + "for code you do not trust\\.$",
+      "$1\nEm ambos os casos, os comandos usam suas permissões: o Freehand não tem sandbox. Use um contêiner "
+      + "para código em que você não confia."],
+    ["^“(.+)”\\nIt is moved to the trash folder in Freehand's home, not erased\\. The files it changed stay "
+      + "as they are\\.$",
+      "“$1”\nA sessão vai para a lixeira na pasta do Freehand. Os arquivos que ela alterou ficam como estão."],
+    ["^(\\d+) files? restored$", "$1 arquivos restaurados"],
+    ["^Reverted (\\d+) files?$", "Arquivos revertidos: $1"],
+    ["^Model: (.+), for this new session$", "Modelo: $1, para esta nova sessão"],
+    ["^Model: (.+), from your next message$", "Modelo: $1, a partir da sua próxima mensagem"],
+    ["^“(.+)” is done$", "“$1” terminou"],
+    ["^Add to favorites \\((.+)\\)$", "Adicionar aos favoritos ($1)"],
+    ["^Remove from favorites \\((.+)\\)$", "Remover dos favoritos ($1)"],
+    ["^Hide the sidebar \\((.+)\\)$", "Ocultar a barra lateral ($1)"],
+    ["^Show the sidebar \\((.+)\\)$", "Mostrar a barra lateral ($1)"],
+    ["^Sessions, projects and actions \\((.+)\\)$", "Sessões, projetos e ações ($1)"],
+    ["^((?:OpenAI|Anthropic|OpenRouter|Google Gemini|DeepSeek|Moonshot Kimi|Alibaba Qwen|Z\\.ai GLM|Zhipu "
+      + "GLM|MiniMax|xAI|Groq|Mistral)(?: \\(CN\\))?) API key$",
+      "Chave da API de $1"],
+    ["^More providers \\((\\d+)\\)…$", "Mais provedores ($1)…"],
+    ["^New sessions use the (.+) API at (.+)\\.$", "Novas sessões usam a API $1 em $2."],
+    ["^New sessions use the (.+) API\\.$", "Novas sessões usam a API $1."],
+    ["^No file has changed since “(.+)”\\.$", "Nenhum arquivo mudou desde “$1”."],
+    ["^\\$([\\d.,]+) estimated · (\\d+) sessions?$", "US$ $1 estimados · $2 sessões"],
+    ["^([\\d,]+) input tokens · ([\\d,]+) output tokens$", "$1 tokens de entrada · $2 tokens de saída"],
+    ["^(.+) in managed workspaces · (.+) disk space available$",
+      "$1 nas áreas de trabalho gerenciadas · $2 disponíveis em disco"],
+    ["^(\\d+)% left$", "$1% restantes"],
+    ["^Resets in (.+)$", "Renova em $1"],
+    ["^(\\d+)h limit$", "Limite de $1 h"],
+    ["^(\\d+)-day limit$", "Limite de $1 dias"],
+    ["^Weekly limit$", "Limite semanal"],
+    ["^(.+) · Through your gateway$", "$1 · Pelo seu gateway"],
+    ["^(.+) · The (.+) API, at (.+)$", "$1 · API $2, em $3"],
+    ["^(.+) · The (.+) API$", "$1 · API $2"],
+    ["^The (.+) API, through your gateway$", "API $1, pelo seu gateway"],
+    ["^The (.+) API, at (.+)$", "API $1, em $2"],
+    ["^The (.+) API$", "API $1"],
+    ["^New conversation in (.+)$", "Nova conversa em $1"],
+    ["^New conversations will use (.+) with (.+)$", "Novas conversas usarão $1 com $2"],
+    ["^Saved (.+) as (.+)'s default; new conversations will use (.+)$",
+      "$1 foi salvo como padrão de $2. Novas conversas usarão $3"],
+    ["^New conversations will use (.+)$", "Novas conversas usarão $1"],
+    ["^Paste ([A-Z][A-Z0-9_]*)…$", "Cole $1…"],
+    ["^(.+) saved; new conversations will use it$", "$1: salvo e disponível para novas conversas"],
+    ["^Remove (.+)\\?$", "Remover $1?"],
+    ["^(.+) removed$", "$1: removido"],
+    ["^(.+) added$", "$1: adicionado"],
+    ["^Put every file back as it was since “(.+)”$", "Restaurar todos os arquivos ao estado de “$1”"],
+    ["^No file has changed since “(.+)”\\. What the model edits shows up here, to review before you keep "
+      + "it\\.$",
+      "Nenhum arquivo mudou desde “$1”. As alterações do modelo aparecem aqui para você revisar antes de "
+      + "mantê-las."],
+    ["^(.+), given to the model at the start of every conversation$",
+      "$1, fornecido ao modelo no início de cada conversa"],
+    ["^Not written yet\\. Write (.+) and the model reads it at the start of every conversation\\.$",
+      "Ainda não há instruções. Escreva em $1 para que o modelo as leia no início de cada conversa."],
+  ]);
+  // PT-BR-only patterns for messages whose dynamic values come from named UI controls.
+  const ptAdditionalPatterns = [
+    [/^Alias for (.+)$/, "Nome alternativo de $1"],
+    [/^Menu of (.+)$/, "Menu de $1"],
+    [/^archived · (.+)$/, "arquivada · $1"],
+    [/^Archived in (.+)$/, "Arquivadas em $1"],
+    [/^(\d+) of (\d+) skills · Codex reported (\d+) discovery errors$/,
+      "$1 de $2 habilidades · erros de busca no Codex: $3"],
+    [/^(\d+) of (\d+) skills$/, "$1 de $2 habilidades"],
+    [/^(Active|Available|Existing local copy|Edited locally|Local copy missing) · Missing from Codex · (.+)$/,
+      (_, state, origin) => ptBR[state] + " · Ausente no Codex · " + origin],
+    [/^(Active|Available|Existing local copy|Edited locally|Local copy missing) · (.+)$/,
+      (_, state, origin) => ptBR[state] + " · " + (Object.hasOwn(ptBR, origin) ? ptBR[origin] : origin)],
+    [/^Open session insights: (.+)$/, (_, value) => "Abrir análise da sessão: " + (translate(value) ?? value)],
+    [/^([\d.,]+) tokens · limit unknown$/, "$1 tokens · limite desconhecido"],
+    [/^([\d.,]+) cached input tokens$/, "$1 tokens de entrada em cache"],
+    [/^([\d.,]+) input · ([\d.,]+) output$/, "$1 de entrada · $2 de saída"],
+    [/^Edit (\d+) · Turn (\d+) · (.+)$/, "Alteração $1 · Rodada $2 · $3"],
+    [/^Edit (\d+) · (.+)$/, "Alteração $1 · $2"],
+    [/^−([\d.,]+) removed · \+([\d.,]+) added$/, "−$1 removidos · +$2 adicionados"],
+    [/^Showing the latest (\d+) edits\.$/, "Alterações mais recentes: $1."],
+    [/^Context edit (.+)$/, "Alteração no contexto $1"],
+    [/^(Added|Removed) · ([\d.,]+)$/, (_, label, count) => ptBR[label] + " · " + count],
+    [/^Showing (\d+) items\.$/, "Itens exibidos: $1."],
+    [/^([\d.,]+) items remained in context after this edit\.$/, "Itens no contexto após esta alteração: $1."],
+    [/^Showing the (\d+) sessions with the most tokens\.$/, "Sessões com o maior uso de tokens: $1."],
+    [/^(.+) \(partial\)$/, "$1 (parcial)"],
+    [/^Estimated tokens in current history · (.+)$/, "Estimativa do histórico atual em tokens · $1"],
+    [/^(\d+) models found\.$/, "$1 modelos encontrados."],
+    [new RegExp("^(.+) reports what is left of a plan only through the (.+), which is not installed on this "
+      + "computer\\. Install it and sign in to see your limits here\\.$"),
+      "$1 só informa o saldo do plano pelo $2, que não está instalado neste computador. Instale-o e "
+        + "entre para ver os limites."],
+    [/^The (.+) is installed but not signed in\.$/, "$1 está instalado, mas você ainda não entrou na conta."],
+    [/^The (.+) could not report your limits\.$/, "$1 não conseguiu informar seus limites."],
+    [new RegExp("^Freehand will run “(.+)” on this computer\\. That downloads OpenAI's Codex command-line program "
+      + "from the npm registry and installs it for your user account, next to your other global npm programs\\. "
+      + "Nothing else is changed, and Freehand does not read Codex's sign-in\\. Afterwards, run “(.+)” in a terminal "
+      + "to sign in\\. You can remove it later with “npm uninstall -g @openai/codex”\\.$"),
+    "O Freehand executará “$1” neste computador para baixar a CLI do Codex da OpenAI do registro npm e instalá-la "
+      + "na sua conta, junto dos outros programas globais do npm. O Freehand não altera outras configurações nem "
+      + "acessa o login do Codex. Depois, execute “$2” no terminal para entrar. Para remover a CLI, use "
+      + "“npm uninstall -g @openai/codex”."],
+    [/^Reported by the (.+) for the account it is signed in to\.$/, "Informado por $1 para a conta conectada."],
+    [/^(.+) to date$/, "$1 até agora"], [/^(\d+) models$/, "$1 modelos"], [/^(\d+) conversations$/, "$1 conversas"],
+    [/^(\d+) min ago$/, "há $1 min"], [/^(\d+) h ago$/, "há $1 h"], [/^(\d+) d ago$/, "há $1 d"],
+    [/^Using (.+)…$/, "Usando $1…"], [/^(\d+) marked as reviewed$/, "$1 marcadas como revisadas"],
+    [/^(\d+) steps$/, "$1 etapas"], [/^(.+) free on this disk$/, "$1 livres neste disco"],
+    [/^Type (.+) to delete these files\. This cannot be undone\. Export anything important first\.$/,
+      "Digite $1 para excluir estes arquivos. A exclusão é definitiva. Exporte os arquivos importantes antes."],
+    [/^([↑↓]) (.+) on (.+)$/, "$1 $2 em relação a $3"],
+    [/^“(.+)” and its history cannot be brought back\. The files it changed stay as they are\.$/,
+      "Não será possível recuperar “$1” nem seu histórico. Os arquivos modificados pela conversa serão mantidos."],
+    [/^Service default \((.+)\)$/, "Padrão do serviço ($1)"],
+    [/^New conversations will use (.+); another can be chosen here$/, "Novas conversas usarão $1. Escolha outro aqui."],
+    [/^At most 1000 models; (\d+) are ticked\.$/, "O limite é de 1.000 modelos. Selecionados: $1."],
+    [/^Saved list: (\d+) models — pickers use it without asking the service$/,
+      "Lista salva: $1 modelos. A seleção usa a lista sem consultar o serviço."],
+    [/^Connect a compatible service$/, "Conectar um serviço compatível"], [/^Connect (.+)$/, "Conectar $1"],
+    [/^From your (.+) account\.$/, "Da sua conta no serviço $1."],
+    [new RegExp("^Freehand runs the official Copilot runtime with its system keychain turned off, so your "
+      + "GitHub sign-in is kept in a file under (.+) instead of the keychain\\.$"),
+      "O Freehand executa o ambiente oficial do Copilot com o cofre do sistema desativado. O login do GitHub "
+      + "fica em um arquivo em $1."],
+    [/^Enter code (.+) on GitHub\.$/, "Digite o código $1 no GitHub."], [/^Enter (.+)\.$/, "Informe $1."],
+    [/^Edit (.+)$/, "Editar $1"],
+    [/^(.+) must be a JSON object\.$/, "$1 precisa ser um objeto JSON."], [/^Started (.+)$/, "Iniciado em $1"],
+    [/^(.+) of interface data · (\d+) terminals$/, "$1 de dados da interface · $2 terminais"],
+    [/^(.+) free$/, "$1 livres"], [/^Open in (.+)$/, "Abrir em $1"],
+    [/^What the files changed (.+)$/, "Alterações nos arquivos $1"],
+    [/^Commit all (\d+) changed files on (.+)$/, "Criar commit com os $1 arquivos alterados em $2"],
+    [/^Commit all changes and push to (.+)$/, "Criar commit com todas as alterações e enviar para $1"],
+    [/^Commit, push to (.+) and open a pull request into (.+)$/,
+      "Criar commit, enviar para $1 e abrir pull request em $2"],
+    [/^Push (\d+) commits to (.+)$/, "Enviar $1 commits para $2"],
+    [/^Push and open a pull request into (.+)$/, "Enviar ao remoto e abrir pull request em $1"],
+    [/^Open a pull request into (.+)$/, "Abrir pull request em $1"],
+    [/^Pull (\d+) commits from (.+)$/, "Puxar $1 commits de $2"],
+    [/^All changes are committed on (.+) and pushed to (.+)\.$/,
+      "Todas as alterações serão incluídas em um commit em $1 e enviadas para $2."],
+    [/^(.+) is pushed to (.+) and a pull request into (.+) is opened (.+)\.$/,
+      "$1 será enviado para $2 e um pull request será aberto em $3 $4."],
+    [/^(\d+) commits on (.+) go to (.+)\.$/, "$1 commits de $2 serão enviados para $3."],
+    [/^Fast-forward (.+) to (.+)\.$/, "Avançar $1 até $2 sem criar um commit de mesclagem."],
+    [/^The commits of (.+) are merged into the branch checked out in (.+)\. A merge that conflicts is undone\.$/,
+      "Os commits de $1 serão mesclados no branch ativo em $2. Em caso de conflito, a mesclagem será desfeita."],
+    [/^Merged into (.+)$/, "Mesclado em $1"],
+    [/^The conversation starts in a new folder on branch (.+), from (.+)$/,
+      "A conversa começa em outra pasta em $1, a partir de $2"],
+    [/^A worktree of (.+)$/, "Diretório de trabalho de $1"],
+    [new RegExp("^The conversation gets a folder of its own on a new branch from (.+), so it can work beside "
+      + "others without touching your checkout\\. Name the branch:$"),
+      "A conversa terá uma pasta própria com um novo branch a partir de $1. Assim, não interfere no seu diretório "
+      + "de trabalho. Nome do branch:"],
+    [/^Switch to (.+)$/, "Trocar para $1"], [/^New worktree from (.+)…$/, "Novo diretório de trabalho a partir de $1…"],
+    [/^On (.+)$/, "Em $1"], [/^From (.+); your changes come along\.$/,
+      "A partir de $1. Suas alterações acompanham a troca."],
+    [new RegExp("^Changes have not synced to the local service: (.+)\\. Retrying automatically; keep this "
+      + "window open or export your draft\\.$"),
+      "As alterações ainda não foram sincronizadas com o serviço local: $1. A tentativa será automática. "
+      + "Mantenha a janela aberta ou exporte seu rascunho."],
+  ];
+  const locales = { en: "en", zh: "zh-CN", "pt-BR": "pt-BR" };
+  const languages = Object.freeze([["en", "English"], ["zh", "简体中文"], ["pt-BR", "Português (Brasil)"]]);
   let language = "en", scheduled = false;
-  // the conversation itself is never translated, only the chrome around it (the welcome page, the folded work's
-  // summaries, the footers of replies)
+  function translate(source, locale = language) {
+    const catalog = locale === "pt-BR" ? ptBR : locale === "zh" ? zh : null;
+    if (!catalog || typeof source !== "string") return null;
+    const key = source.trim();
+    const lookup = Object.hasOwn(catalog, source) ? source : key;
+    if (Object.hasOwn(catalog, lookup)) {
+      const result = catalog[lookup];
+      return locale === "pt-BR" && lookup !== source ? source.replace(key, () => result) : result;
+    }
+    if (locale === "pt-BR") {
+      for (const [re, result] of ptAdditionalPatterns) {
+        if (re.test(key)) return source.replace(key, () => key.replace(re, result));
+      }
+    }
+    for (const [re, chinese] of patterns) {
+      const result = locale === "pt-BR" ? ptPatterns.get(re.source) : chinese;
+      if (result && re.test(source)) return source.replace(re, result);
+      if (result && source !== key && re.test(key)) {
+        return locale === "pt-BR" ? source.replace(key, () => key.replace(re, result)) : key.replace(re, result);
+      }
+    }
+    return null;
+  }
+  // Track the last rendered value separately from the English source across locale changes and DOM edits.
+  const originals = new WeakMap();
+  function localize(node, key, current, set) {
+    const originalsForNode = originals.get(node) || new Map();
+    const previous = originalsForNode.get(key);
+    const source = current === previous?.rendered ? previous.source : current;
+    const rendered = source === null ? null : translate(source) ?? source;
+    if (source !== rendered) {
+      originalsForNode.set(key, { source, rendered });
+      originals.set(node, originalsForNode);
+    } else originalsForNode.delete(key);
+    if (current !== rendered) set(rendered);
+  }
   const excluded = "#log .say,#log .you,#log .step,code,pre,.math,textarea,.file-name,.commit-row,"
-    + ".palette-option,#title,.terminal-screen,.d-body,.diagnostic,.model-status,#next-question-text,.raw";
+    + ".palette-option,#title,.terminal-screen,.d-body,.diagnostic,.model-status,#next-question-text,.raw,"
+    + ".skills-center-heading strong,.skills-center-row > p,.skills-center [role=alert],[data-i18n-ignore]";
   const roots = "#side,#head,#drawer,#dialog,dialog,.pop,#findbar,#dock,#notice,#toasts,.termdock,#log .welcome,"
     + "#log details.work > summary,#log .turn > summary,#log .retry-status,#log .transport-warning,"
-    + "#log .foot,#log .ctx,#log .tag,#log .chip,#latest";
+    + "#log .foot,#log .ctx,#log .tag,#log .chip,#latest,.skills-center,#insights-context";
+  const attributes = ["placeholder", "aria-label", "title"];
+  const attributeSelector = attributes.map((name) => `[${name}]`).join(",");
   function update() {
     scheduled = false;
     for (const root of document.querySelectorAll(roots)) {
@@ -531,27 +2057,13 @@
       while (walker.nextNode()) {
         const node = walker.currentNode;
         if (node.parentElement?.closest(excluded)) continue;
-        let source = originals.get(node) || node.nodeValue;
-        if (node.nodeValue !== source && node.nodeValue !== translate(source)) source = node.nodeValue;
-        const translated = translate(source);
-        if (!translated) continue;
-        originals.set(node, source);
-        const value = language === "zh" ? translated : source;
-        if (node.nodeValue !== value) node.nodeValue = value;
+        localize(node, null, node.nodeValue, (value) => { node.nodeValue = value; });
       }
-      for (const node of root.querySelectorAll("[placeholder],[aria-label],[title]")) {
+      for (const node of [root, ...root.querySelectorAll(attributeSelector)]) {
         if (node.closest(excluded)) continue;
-        for (const key of ["placeholder", "aria-label", "title"]) {
-          const originalKey = "data-i18n-" + key;
-          const now = node.getAttribute(key);
-          let original = node.getAttribute(originalKey) || now;
-          // set anew by the page since (a tooltip that says what is current): that is the original now
-          if (now !== null && now !== original && now !== translate(original)) original = now;
-          // a tooltip with a key in it ("Hide the sidebar (⌘B)") is found by pattern, as text is
-          const to = original === null ? null : translate(original);
-          if (!to) { if (node.hasAttribute(originalKey)) node.removeAttribute(originalKey); continue; }
-          node.setAttribute(originalKey, original);
-          node.setAttribute(key, language === "zh" ? to : original);
+        for (const key of attributes) {
+          if (key === "title" && node.matches("[data-i18n-ignore-title]")) continue;
+          localize(node, key, node.getAttribute(key), (value) => node.setAttribute(key, value));
         }
       }
     }
@@ -559,10 +2071,15 @@
   const observer = new MutationObserver(() => {
     if (!scheduled) { scheduled = true; requestAnimationFrame(update); }
   });
-  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributeFilter: attributes });
+  window.freehandLanguages = languages;
+  window.freehandTranslate = (source) => translate(source) ?? source;
   window.freehandLanguage = (value) => {
-    language = value;
-    document.documentElement.lang = value === "zh" ? "zh-CN" : "en";
-    update();
+    const next = Object.hasOwn(locales, value) ? value : "en";
+    const changed = language !== next;
+    language = next;
+    document.documentElement.lang = locales[next];
+    if (changed) update();
+    window.freehandDesktop?.setLanguage?.(next);
   };
 })();

@@ -52,7 +52,8 @@ jobs:
             tests/test_gitflow.py::test_commit_and_push_from_the_header_and_the_pr_page_without_gh `
             tests/test_workbench.py::test_git_commit_branch_remote_configuration_and_history
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node --test tests/web_follow_up_queue.js
+          node --test tests/web_follow_up_queue.js tests/desktop_warm.js tests/desktop_ptbr.test.cjs `
+            tests/desktop_ptbr_integration.test.cjs
       - run: npm ci
       - run: npm run test:build-deps
       - run: npm run test:updates
