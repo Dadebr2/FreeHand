@@ -17,7 +17,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from freehand import __version__, acp_mcp, connections, control, jobs, localcommands, mcp, session, ui, usercommands
+from freehand import __version__, acp_mcp, connections, control, display, jobs, localcommands, mcp, session, usercommands
 from freehand.runtime.agent import image_part
 
 MAX_BYTES = 16 * 1024 * 1024
@@ -284,7 +284,7 @@ class Conversation:
         if offered:
             options.append({"id": "reasoning_effort", "name": "Reasoning effort", "category": "thought_level",
                             "type": "select", "currentValue": session.fit_effort(cfg.get("reasoning_effort"), offered),
-                            "options": [{"value": e, "name": ui.effort_label(e, offered)} for e in offered]})
+                            "options": [{"value": e, "name": display.effort_label(e, offered)} for e in offered]})
         return options
 
     def legacy_models(self, models: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -295,7 +295,7 @@ class Conversation:
             meta: dict[str, Any] = {"supportsReasoningEffort": bool(efforts)}
             if efforts:
                 meta["reasoningEffort"] = session.fit_effort(cfg.get("reasoning_effort"), efforts)
-                meta["reasoningEfforts"] = [{"value": e, "label": ui.effort_label(e, efforts)} for e in efforts]
+                meta["reasoningEfforts"] = [{"value": e, "label": display.effort_label(e, efforts)} for e in efforts]
             available.append({"modelId": model, "name": entry["name"], "_meta": meta})
         return {"currentModelId": cfg["model"], "availableModels": available}
 

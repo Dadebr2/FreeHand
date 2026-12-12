@@ -75,6 +75,24 @@ def remote(directory, name="host", timeout=3):
 requires_client_mcp = pytest.mark.skipif(not acp_mcp.supported(), reason="client MCP needs the Unix socket bridge")
 
 
+def test_empty_client_servers_skip_profile_read_without_skipping_validation(tmp_path, monkeypatch):
+    reads = []
+
+    def load():
+        reads.append(True)
+        return {"mcp_servers": {"global": {"command": "unused"}}}
+
+    monkeypatch.setattr(session, "load_settings", load)
+    assert acp_mcp.validate([], tmp_path) == {}
+    with pytest.raises(ValueError, match="must be a list"):
+        acp_mcp.validate(None, tmp_path)
+    assert not reads
+
+    with pytest.raises(ValueError, match="shadow global servers"):
+        acp_mcp.validate([{"name": "global", "command": "unused", "args": [], "env": []}], tmp_path)
+    assert len(reads) == 1
+
+
 @requires_client_mcp
 def test_two_sessions_same_name_http_auth_and_session_ids_are_isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("LITERAL", "must-not-expand")

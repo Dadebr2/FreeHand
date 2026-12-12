@@ -20,7 +20,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable
 
-from freehand import connections, export, hooks, inputs, jobs, localcommands, memory, session, ui
+from freehand import connections, display, export, hooks, jobs, localcommands, memory, session
 from freehand.runtime import osutil
 from freehand.runtime.agent import Agent, Cancelled, SessionBusy, image_part
 from freehand.snapshots import SnapshotError, Snapshots
@@ -79,9 +79,9 @@ def clip(text: str, limit: int = OUTPUT_MAX) -> str:
 
 def edit_event(data: dict[str, Any], you: bool) -> dict[str, Any]:
     if data.get("viewed"):
-        return {"type": "context_edit", "viewed": True, "note": ui.viewed_note(data["viewed"])}
+        return {"type": "context_edit", "viewed": True, "note": display.viewed_note(data["viewed"])}
     before, after = data.get("tokens_before"), data.get("tokens_after_est")
-    return {"type": "context_edit", "you": you, "note": ui.edit_note(data),
+    return {"type": "context_edit", "you": you, "note": display.edit_note(data),
             "tokens_before": before, "tokens_after": after}
 
 
@@ -118,7 +118,7 @@ def history(d: Path) -> list[dict[str, Any]]:
             keys = ("tokens_before", "tokens_after_est", "before", "after", "viewed", "images_before", "images_after")
             out.append(edit_event({key: e.get(key) for key in keys}, bool(e.get("you"))))
         elif k in ("compaction", "compaction_failed"):
-            out.append({"type": "compaction", "note": ui.compaction_note(e)})
+            out.append({"type": "compaction", "note": display.compaction_note(e)})
         elif k == "interrupt":
             if out and out[-1]["type"] == "assistant":
                 out[-1]["cut"] = True                    # what the model was writing when it was stopped
@@ -187,7 +187,7 @@ def item_summary(item: Any) -> dict[str, Any]:
     return {"kind": kind, "chars": size, "preview": preview, "images": images}
 
 
-said_item = ui.said_item
+said_item = display.said_item
 
 
 class Controller:
@@ -303,13 +303,13 @@ class Controller:
                 "efforts": session.model_efforts(cfg, self.pending.get("model") or cfg.get("model")),
                 "compaction": cfg.get("compaction"), "progress_updates": cfg.get("progress_updates") is True,
                 "next_question": cfg.get("next_question") is True, "suggestion_turn": self.suggestion_turn,
-                "provider": cfg.get("provider") or "openai-responses", "models_scope": ui.models_scope(cfg),
+                "provider": cfg.get("provider") or "openai-responses", "models_scope": display.models_scope(cfg),
                 # which saved connection it runs on: the picker keeps recent and favorite models per connection
                 "connection": cfg.get("connection_id") or "current",
-                "account": self.account(), "service": ui.service_text(cfg, str(m.get("auth") or "")),
+                "account": self.account(), "service": display.service_text(cfg, str(m.get("auth") or "")),
                 "context_tokens": m.get("last_context_tokens") or 0, "context_window": cfg.get("context_window"),
-                "context_share": ui.context_share(self.agent), "context_warning": self.agent.context_window_warning(),
-                "cost": ui.cost_text(self.agent, long=False),
+                "context_share": display.context_share(self.agent), "context_warning": self.agent.context_window_warning(),
+                "cost": display.cost_text(self.agent, long=False),
                 "model_calls": m.get("model_calls", 0),
                 "since": self.asked_at if self.busy else self.elsewhere_since if self.elsewhere else None,
                 "steer": bool(hasattr(self.agent.provider, "steerable") and self.agent.provider.steerable(self.agent)),
@@ -352,9 +352,9 @@ class Controller:
     def account(self) -> str:
         """How this session signs its requests, in the page's words: the terminal's commands are not where a person
         in the browser signs in, and a service of its own address that needs no key is not "not signed in"."""
-        text = ui.plan_text(self.agent)
+        text = display.plan_text(self.agent)
         if session.credentials_problem(self.agent.cfg) is None and (text.startswith("Not signed in")
-                                                                     or text.endswith(("no API key", ui.NAME_A_KEY))):
+                                                                     or text.endswith(("no API key", display.NAME_A_KEY))):
             return f"Using {self.agent.cfg.get('api_base') or 'the configured service'}"
         return (text.replace("/login, or set", "sign in under Settings, or set")
                 .replace("no key: freehand login anthropic", "no key: add one under Settings"))
@@ -439,14 +439,14 @@ class Controller:
                 self.tail.set()
             output, ok, status = str(data["result"]), True, ""
             if data["name"] == "bash":
-                output, ok, status = ui.bash_parts(output)
+                output, ok, status = display.bash_parts(output)
                 if data.get("ok") is False and ok:
                     output, ok, status = str(data["result"]), False, "not run"
             self.emit({"type": "tool_end", "name": data["name"], "output": clip(output), "ok": ok, "status": status})
         elif kind == "compaction_start":
             self.emit({"type": kind})
         elif kind in ("compaction", "compaction_failed"):
-            self.emit({"type": "compaction", "note": ui.compaction_note(data), "state": self.state()})
+            self.emit({"type": "compaction", "note": display.compaction_note(data), "state": self.state()})
         elif kind == "transcript_edit":
             self.emit({**edit_event(data, data.get("when") == "between turns"), "state": self.state()})
         elif kind == "delivered":
@@ -885,6 +885,7 @@ class Controller:
                 self.shell_cancel.set()
         if shell is not None:
             if shell:
+                from freehand import inputs
                 inputs.stop_shell(shell[0])
             return
         with self.lock:
@@ -924,6 +925,8 @@ class Controller:
     def shell(self, command: str, share: bool = True) -> dict[str, Any]:
         """`!command`: run in the person's shell, in the working directory; the model gets the output with the next
         message unless *share* is off. The words the model reads are the terminal interface's."""
+        from freehand import inputs
+
         command = command.strip()
         if not command:
             raise ControlError("There is no command.")
@@ -1033,7 +1036,7 @@ class Controller:
     def cut_point(self, record: dict[str, Any] | None, text: str, nth: int) -> int | None:
         """Where the transcript goes back to: before the message's item. None when a context edit took it out."""
         items, snippet = self.agent.items, text.strip()[:200]
-        found = [i for i, item in enumerate(items) if snippet and snippet in ui.user_item_text(item)]
+        found = [i for i, item in enumerate(items) if snippet and snippet in display.user_item_text(item)]
         if record is not None:
             at = int(record.get("items") or 0)
             if any(at <= i <= at + 2 for i in found):
@@ -1299,7 +1302,7 @@ class Controller:
     def _check_effort(cfg: dict, model: str, value: Any) -> None:
         offered = session.model_efforts(cfg, model)
         if value not in offered:
-            raise ControlError(f"{model} takes the effort {ui.efforts_text(offered)}." if offered
+            raise ControlError(f"{model} takes the effort {display.efforts_text(offered)}." if offered
                                else f"The reasoning effort of {model} cannot be set.")
 
     def configure(self, key: str, value: Any, *, save_default: bool = True) -> None:

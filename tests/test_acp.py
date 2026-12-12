@@ -20,6 +20,16 @@ requires_client_mcp = pytest.mark.skipif(not acp_mcp.supported(), reason="client
 requires_posix_shell = pytest.mark.skipif(os.name == "nt", reason="test uses POSIX shell and process semantics")
 
 
+def test_acp_startup_skips_terminal_renderer():
+    code = """import sys
+from freehand import acp
+assert acp.Server(lambda _: None).dispatch("initialize", {"protocolVersion": 1}, 1)["protocolVersion"] == 1
+assert not ({"freehand.ui", "freehand.inputs", "rich.markdown", "prompt_toolkit"} & set(sys.modules))
+"""
+    subprocess.run([sys.executable, "-c", code], check=True,
+                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
 class Peer:
     def __init__(self):
         env = {k: v for k, v in os.environ.items()

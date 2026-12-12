@@ -35,6 +35,8 @@ def supported() -> bool:
 def validate(raw: Any, cwd: Path) -> dict[str, dict[str, Any]]:
     if not isinstance(raw, list) or len(raw) > 64:
         raise ValueError("mcpServers must be a list of at most 64 servers.")
+    if not raw:
+        return {}  # There are no client MCP names to check against the profile.
     out = {}
     global_names = mcp.servers(session.load_settings())
     for item in raw:
