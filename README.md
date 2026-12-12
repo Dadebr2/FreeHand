@@ -53,10 +53,14 @@ them well: with weaker models, traditional harnesses still do better ([Results](
 
 ## Install
 
-This community fork integrates [PR #201](https://github.com/microsoft/FreeHand/pull/201) with Freehand 0.1.5.
-Its Windows x64 desktop uses Electron, bundled Python and native PowerShell; WSL is not required.
+This community fork builds on [PR #201](https://github.com/microsoft/FreeHand/pull/201).
+The [0.6 Windows x64 preview](https://github.com/Dadebr2/FreeHand/releases/tag/v0.6.0) includes Electron,
+bundled Python and native PowerShell. It works without WSL.
+
+[Guia em português](docs/guia-0.6.md) · [Guided actions](docs/tasksui.md) · [Delivery checkpoints](docs/delivery-0.6.md)
+
 Build on Windows with Git, Node 22.12+ and uv: in `desktop` run `npm ci`, then `npm run dist -- --win --publish never`.
-The installer is `desktop/dist/Freehand-Setup-0.1.5.exe`. In Settings → Models, add **OpenCodex (local)**,
+The installer is `desktop/dist/Freehand-Setup-0.6.0.exe`. In Settings → Models, add **OpenCodex (local)**,
 load models from your running gateway, choose a model and effort it supports, then make the connection the default.
 ACP client-supplied MCP servers require Unix sockets and are unavailable in the native Windows build.
 

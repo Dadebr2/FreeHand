@@ -4,6 +4,8 @@ A interface Electron e o adaptador ACP do T3 usam o executável distribuído jun
 O perfil padrão fica em `~/.freehand`. Se já houver uma pasta do T3, confira o
 [guia de migração](t3-migration.md) antes de mudar o comando. A migração não mescla pastas separadas.
 
+Veja o [guia da versão 0.6](guia-0.6.md) para usar ações guiadas, perfis, metas, pesquisa e agendamentos.
+
 ## Como usar
 
 1. Em Settings, abra as conexões e selecione o OpenCodex local ou configure o seu serviço.
