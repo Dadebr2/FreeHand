@@ -54,22 +54,28 @@ def advertised(row: dict[str, Any]) -> dict[str, Any]:
         value = next((v for v in candidates if type(v) is int and 0 < v <= 100_000_000), None)
         if value is not None:
             info[key] = value
-    if row.get("supports_reasoning_effort") is False:
+    caps = row.get("capabilities") if isinstance(row.get("capabilities"), dict) else {}
+    veto = ("supports_reasoning_effort", "supports_reasoning", "reasoning")
+    if any(row.get(k) is False for k in veto) or any(caps.get(k) is False for k in veto):
+        if row.get("reasoning") is False or caps.get("reasoning") is False:
+            info["reasoning"] = False
         return {**info, "efforts": []}
-    caps = row.get("capabilities")
-    if isinstance(caps, dict) and isinstance(caps.get("reasoning_effort"), list):
-        row = {"efforts": caps["reasoning_effort"], **row}
-    for key in ("supported_reasoning_efforts", "supportedReasoningEfforts", "reasoning_efforts", "reasoningEfforts",
-                "efforts"):
-        if isinstance(row.get(key), list):
-            values = [(entry.get("effort") or entry.get("value")) if isinstance(entry, dict) else entry
-                      for entry in row[key]]
-            info["efforts"] = [level for level in LEVELS if level in values]
-            break
-    else:
-        levels = effort_levels(row.get("reasoning_options"))
-        if levels is not None or info.get("reasoning") is False:
-            info["efforts"] = levels.split() if levels else []
+    lists = [raw for raw in (row.get("supported_reasoning_efforts"), row.get("supportedReasoningEfforts"),
+                             row.get("reasoning_efforts"), row.get("reasoningEfforts"), row.get("efforts"),
+                             caps.get("reasoning_effort")) if isinstance(raw, list)]
+    for raw in lists:
+        if not raw:
+            info["efforts"] = []
+            return info
+        values = [(entry.get("effort") or entry.get("value")) if isinstance(entry, dict) else entry
+                  for entry in raw]
+        info["efforts"] = [level for level in LEVELS if level in values]
+        return info
+    levels = effort_levels(row.get("reasoning_options"))
+    if levels is not None:
+        info["efforts"] = levels.split() if levels else []
+    elif info.get("reasoning") is False:
+        info["efforts"] = []
     return info
 
 

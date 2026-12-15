@@ -26,7 +26,9 @@ def use_kimi(model="kimi-k3.1-pro", effort=None):
     ([{"type": "effort", "values": ["max", "none", "low"]}], "none low max"),
     ([], ""),                                                       # thinks, but cannot be set
     ([{"type": "budget_tokens", "min": 1024}], None),               # no Freehand setting for a budget
-    (None, None), ("toggle", None), ([{"type": "effort", "values": "low"}], None)])
+    (None, None), ("toggle", None), ([{"type": "effort", "values": "low"}], None),
+    ([{"type": "effort", "values": ["loud"]}], ""),                  # only unknown levels: cannot be set here
+    ([{"type": "effort", "values": ["low", "loud"]}], "low")])       # known levels still count
 def test_catalog_reasoning_options_become_freehand_levels(options, levels):
     assert modelmetadata.effort_levels(options) == levels
 

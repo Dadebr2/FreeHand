@@ -39,6 +39,7 @@ def catalog():
             {"id": "fixture/small", "max_model_len": 1000, "top_provider": {"max_completion_tokens": 128},
              "reasoning_efforts": ["low"]},
             {"id": "fixture/fixed", "reasoning_efforts": []},
+            {"id": "fixture/unknown", "context_length": 4000},
         ]}
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -155,10 +156,17 @@ def test_opencodex_effort_objects_and_opt_out():
         {"id": "one", "reasoning_efforts": levels},
         {"id": "two", "capabilities": {"reasoning_effort": levels}},
         {"id": "three", "supports_reasoning_effort": False, "reasoning_efforts": levels},
+        {"id": "four"},
+        {"id": "five", "capabilities": {"supports_reasoning_effort": False}, "reasoning_efforts": levels},
+        {"id": "six", "reasoning_efforts": ["not_supported"]},
     ]})
     for key in ("one", "two"):
         assert catalog[key]["efforts"] == ["minimal", "high", "ultra"]
-    assert catalog["three"]["efforts"] == []
+    assert catalog["three"]["efforts"] == [] and catalog["five"]["efforts"] == []
+    assert catalog["six"]["efforts"] == []
+    assert "efforts" not in catalog["four"]
+    assert providercatalog._rows({"data": [{"id": "one", "reasoning_efforts": levels},
+                                           {"id": "four", "context_length": 4000}]}, cached=True)["four"].get("efforts") is None
 
 
 def test_acp_connection_select_is_session_scoped(tmp_path, catalog):
@@ -182,3 +190,32 @@ def test_acp_connection_select_is_session_scoped(tmp_path, catalog):
         assert session.settings_path().read_bytes() == defaults
     finally:
         ctl.closed = True
+
+
+def test_unadvertised_model_falls_back_without_inheriting_peer_efforts(catalog):
+    from freehand import ui
+    from freehand.runtime import catalogprovider
+    from test_provider_conformance import _dummy_agent
+
+    server, url = catalog
+    cfg = {"connection_id": "fixture", "provider": providers.RESPONSES, "api_base": url,
+           "api_key_env": "TEST_PROVIDER_KEY", "model": "fixture/fixed", "reasoning_effort": "xhigh"}
+    assert providercatalog.cached_models(cfg) is None
+    assert connections.model_catalog(cfg, refresh=True)["source"] == "live"
+    rows = providercatalog.cached_models(cfg)
+    assert rows is not None
+    assert rows["fixture/long"]["efforts"] == ["medium", "xhigh"]
+    assert rows["fixture/fixed"]["efforts"] == []
+    assert "efforts" not in rows["fixture/unknown"]
+    assert providercatalog.cached_models(cfg)["fixture/unknown"].get("efforts") is None
+    reply = ui.models_reply(cfg)
+    assert reply["efforts"] == {"fixture/long": ["medium", "xhigh"], "fixture/small": ["low"],
+                                "fixture/fixed": [], "fixture/unknown": list(ui.EFFORTS)}
+    fixed = connections.select_model(cfg, "fixture/fixed")
+    assert fixed["catalog_efforts"] == []
+    unknown = connections.select_model(fixed, "fixture/unknown")
+    assert unknown["catalog_efforts"] is None
+    agent = _dummy_agent("fixture/unknown", url, effort="xhigh")
+    agent.cfg.update(unknown)
+    body = catalogprovider.Responses().body(agent, False)
+    assert body["reasoning"]["effort"] == "xhigh"

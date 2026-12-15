@@ -70,9 +70,6 @@ def _rows(data: Any, *, cached: bool = False) -> dict[str, dict[str, Any]]:
     if rows and not result and not cached and not all(
             isinstance(row, dict) and row.get("visibility", "list") != "list" for row in rows):
         raise ValueError("No valid model IDs")
-    if any("efforts" in row for row in result.values()):
-        for row in result.values():
-            row.setdefault("efforts", [])
     return result
 
 
