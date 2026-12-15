@@ -42,6 +42,20 @@ def test_a_message_sent_while_the_model_writes_steers_the_running_response(tmp_p
     assert any(e["kind"] == "user" and e.get("steered") and e["text"] == "stop, say steered" for e in journal)
 
 
+def test_deepseek_steer_escapes_wire_text_but_delivers_the_original_message_once(tmp_path):
+    marker = "<\uff5cdeepseek_image\uff5c>"
+    srv = FakeResponsesWS([{"output": [say("First.")], "hold": True, "continue": [say("OK.")]}])
+    try:
+        h, agent = steerable_agent(tmp_path, srv.url, model="runai/DeepSeek-V4.1-Flash")
+        status, _ = run_and_steer(agent, srv, "hi", marker)
+    finally:
+        srv.close()
+    assert status == "replied" and [s["input"] for s in srv.steers] == ["[deepseek_image]"]
+    assert agent.take_inbox() == []
+    users = [p["text"] for it in transcript(h) if it.get("role") == "user" for p in it["content"]]
+    assert users.count(marker) == 1
+
+
 def test_a_message_steered_at_a_tool_call_waits_for_the_next_call(tmp_path):
     srv = FakeResponsesWS([{"output": [call("bash", 1, command="echo hi")], "hold": True, "continue": None},
                            [say("Done, and noted.")]])

@@ -220,6 +220,48 @@ IMAGE_REMOVED = "[harness] an attached image was removed because the API rejecte
 
 
 # ----------------------------------------------------------------------------------------------------------------- #
+_DEEPSEEK_IMAGE = "<\uff5cdeepseek_image\uff5c>"
+
+
+def _deepseek_target(model: Any, api_base: Any) -> bool:
+    host, _, slug = _chat_target(api_base, model)
+    return slug.startswith("deepseek-") or host == "deepseek.com" or host.endswith(".deepseek.com")
+
+
+def _deepseek_text(value: Any) -> Any:
+    if isinstance(value, str):
+        return value.replace(_DEEPSEEK_IMAGE, "[deepseek_image]")
+    if isinstance(value, list):
+        text_parts = ("text", "input_text", "output_text", "reasoning_text", "summary_text")
+        return [{**p, "text": _deepseek_text(p["text"])}
+                if isinstance(p, dict) and p.get("type") in text_parts and isinstance(p.get("text"), str) else p
+                for p in value]
+    return value
+
+
+def _deepseek_wire_text(body: dict[str, Any], key: str, api_base: Any) -> dict[str, Any]:
+    """A quoted template marker in a tool result poisons every replay. Escape only model-facing text, never
+    images, function arguments, opaque reasoning data or the editable transcript."""
+    if not _deepseek_target(body["model"], api_base):
+        return body
+
+    def item(it: dict[str, Any]) -> dict[str, Any]:
+        if it.get("role"):
+            fields = ("content", "reasoning_content", "reasoning")
+        elif it.get("type") == "function_call_output":
+            fields = ("output",)
+        elif it.get("type") == "reasoning":
+            fields = ("summary", "content")
+        else:
+            return it
+        return {**it, **{k: _deepseek_text(it[k]) for k in fields if k in it}}
+
+    if "instructions" in body:
+        body["instructions"] = _deepseek_text(body["instructions"])
+    body[key] = [item(it) for it in body[key]]
+    return body
+
+
 class Responses:
     """OpenAI Responses API (also the ChatGPT sign-in route). The transcript is the `input` item list."""
 
@@ -338,7 +380,7 @@ class Responses:
             body["prompt_cache_key"] = agent.meta["session_id"]
         if cfg.get("max_output_tokens") and not plan:            # rejected with a ChatGPT sign-in
             body["max_output_tokens"] = int(cfg["max_output_tokens"])
-        return body
+        return _deepseek_wire_text(body, "input", cfg.get("api_base"))
 
     def send(self, agent: Any, token: str | None, kind: str) -> dict[str, Any]:
         cfg = agent.cfg
@@ -408,7 +450,8 @@ class Responses:
 
             def send_steer(text: str) -> bool:        # with the lock held
                 try:
-                    ws.send_json({"type": "response.steer", "previous_response_id": state["current"], "input": text})
+                    wire = _deepseek_text(text) if _deepseek_target(body["model"], url) else text
+                    ws.send_json({"type": "response.steer", "previous_response_id": state["current"], "input": wire})
                 except Exception:  # noqa: BLE001  -- not steered: it waits in the inbox for the next call
                     return False
                 state["pending"].append(text)
@@ -1059,7 +1102,7 @@ class Chat:
             body[key] = int(cfg["max_output_tokens"])
         body.update(_chat_effort(cfg.get("reasoning_effort"), host, slug))
         body.update(cfg.get("request_extra") or {})            # explicit user fields always win
-        return body
+        return _deepseek_wire_text(body, "messages", cfg.get("api_base"))
 
     def send(self, agent: Any, token: str | None, kind: str) -> dict[str, Any]:
         if not agent.cfg.get("api_base"):

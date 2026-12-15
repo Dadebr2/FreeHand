@@ -1087,8 +1087,16 @@ class Controller:
         message's text, for the input, and the files whose changes by someone else *force* overwrote (put_back()
         restores them). The notes to the model are the terminal interface's."""
         self.idle()
-        self.invalidate_suggestion()
         self._wait_snapshot()
+        try:
+            with self.lock, self.agent.rewind_state():
+                self.idle()
+                self.invalidate_suggestion()
+                return self._rewind_locked(n, what, force)
+        except SessionBusy as exc:
+            raise ControlError(str(exc)) from None
+
+    def _rewind_locked(self, n: int, what: str, force: bool) -> dict[str, Any]:
         shown = self.asked()
         if not 0 <= n < len(shown) or what not in ("conversation", "code", "both"):
             raise ControlError("There is no such message to go back to.")
@@ -1121,12 +1129,11 @@ class Controller:
             except SnapshotError as exc:
                 raise ControlError(f"The files could not be restored: {exc}") from None
         if talk and cut is not None:
-            with self.lock:
-                self.agent.items = self.agent.items[:cut]
-                self.agent.save_transcript()
-                self.agent.journal("rewind", users=n)
-                self.agent.save_meta()
-                self.mine()
+            self.agent.items = self.agent.items[:cut]
+            self.agent.save_transcript()
+            self.agent.journal("rewind", users=n)
+            self.agent.save_meta()
+            self.mine()
             self.save_messages(records[:max(n - offset, 0)])
             self.fresh = self.fresh or cut == 0
             if not code and changes:

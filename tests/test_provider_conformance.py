@@ -209,3 +209,46 @@ def test_deepseek_native_and_gateway_effort_protocols_are_unchanged(effort):
     body = providers.Chat().body(_dummy_agent(model, "https://openrouter.ai/api/v1", effort=effort))
     assert body["reasoning"] == {"effort": effort}
     assert "thinking" not in body and "reasoning_effort" not in body
+
+
+@pytest.mark.parametrize("model, protected", [("runai/DeepSeek-V4.1-Flash-1214-AD-Q2_K", True), ("gpt-6", False)])
+@pytest.mark.parametrize("protocol", ["responses", "chat"])
+def test_reserved_image_marker_is_only_replaced_in_deepseek_wire_text(model, protected, protocol):
+    marker = "<\uff5cdeepseek_image\uff5c>"
+    expected = "[deepseek_image]" if protected else marker
+    agent = _dummy_agent(model, "https://gateway.example/v1")
+    agent.prompt = marker
+    args = json.dumps({"example": marker}, ensure_ascii=False)
+    url = "https://example.invalid/" + marker
+    if protocol == "responses":
+        provider = providers.Responses()
+        image = {"type": "input_image", "image_url": url}
+        agent.items = [provider.user([{"type": "input_text", "text": marker}, image]),
+                       {"type": "function_call", "name": "bash", "call_id": "c1", "arguments": args},
+                       provider.tool_result("c1", marker + marker),
+                       {"type": "function_call_output", "call_id": "c2", "output": [
+                           {"type": "input_text", "text": marker}, image]},
+                       {"type": "reasoning", "encrypted_content": marker, "summary": []},
+                       {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": marker}]}]
+        original = json.dumps(agent.items)
+        body = provider.body(agent, False)
+        first, call, result, blocks, reasoning, reply = body["input"]
+        assert body["instructions"] == first["content"][0]["text"] == reply["content"][0]["text"] == expected
+        assert result["output"] == expected * 2 and blocks["output"][0]["text"] == expected
+        assert first["content"][1] == blocks["output"][1] == image
+        assert call["arguments"] == args and reasoning["encrypted_content"] == marker
+    else:
+        provider = providers.Chat()
+        image = {"type": "image_url", "image_url": {"url": url}}
+        agent.cfg["send_reasoning"] = True
+        agent.items = [{"role": "user", "content": [{"type": "text", "text": marker}, image]},
+                       {"role": "assistant", "content": marker, "reasoning_content": marker,
+                        "tool_calls": [{"id": "c1", "type": "function",
+                                        "function": {"name": "bash", "arguments": args}}]},
+                       provider.tool_result("c1", marker + marker)]
+        original = json.dumps(agent.items)
+        system, first, reply, result = provider.body(agent)["messages"]
+        assert system["content"] == first["content"][0]["text"] == reply["content"] == expected
+        assert reply["reasoning_content"] == expected and result["content"] == expected * 2
+        assert first["content"][1] == image and reply["tool_calls"][0]["function"]["arguments"] == args
+    assert json.dumps(agent.items) == original and agent.prompt == marker

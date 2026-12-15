@@ -1672,6 +1672,14 @@ class Agent:
         except BlockingIOError:
             raise SessionBusy(f"session {self.h.name} is already running in another Freehand process") from None
 
+    @contextlib.contextmanager
+    def rewind_state(self) -> Iterator[None]:
+        """Choose the rewind prefix from disk, not an open window's stale copy, and exclude other writers."""
+        with self._session_lock():
+            self.sync()                                     # a turn or repair saved by another client
+            self.load_transcript_if_edited(when="between turns")  # a manual edit without a matching meta hash
+            yield
+
     # ---- loop ----------------------------------------------------------------------------------------------------------- #
     def status_line(self) -> str:
         m = self.meta
