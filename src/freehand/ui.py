@@ -2015,6 +2015,14 @@ class Interactive:
         """Esc Esc: rewind to before one of your messages, with the conversation, the files or
         both; the message goes back into the input."""
         self._wait_snapshot()
+        try:
+            with self.agent.rewind_state():
+                version = self.agent.transcript_sha
+            self._choose_rewind(version)
+        except SessionBusy as exc:
+            self.say(str(exc), "warn")
+
+    def _choose_rewind(self, version: str) -> None:
         shown = [e for e in export.timeline(self.dir) if e["kind"] == "user" and not e.get("queued")]
         if not shown:
             self.say("Nothing to rewind yet.", "dim")
@@ -2051,38 +2059,45 @@ class Interactive:
         if choice is None or options[choice][0] == "Never mind":
             return
         what = options[choice][0]
-        listing = ", ".join(p for _, p in changes[:20]) + (f" and {len(changes) - 20} more" if len(changes) > 20 else "")
-        if "code" in what and record:
-            try:
-                try:
-                    self.snaps.restore_to(record["commit"])
-                except SnapshotConflict as exc:
-                    if not self.overwrite_ok(exc):
-                        return
-                    self.snaps.restore_to(record["commit"], force=True)
-            except SnapshotError as exc:
-                self.say(f"The files could not be restored: {exc}", "err")
+        # Do not lock out other clients while the person is choosing a message.
+        with self.agent.rewind_state():
+            if self.agent.transcript_sha != version:
+                self.say("The conversation changed while choosing a message. Open Rewind again.", "warn")
                 return
-        if "conversation" in what and cut is not None:
-            self.agent.items = self.agent.items[:cut]
-            self.agent.save_transcript()
-            self.agent.journal("rewind", users=pick)
-            self.agent.save_meta()
-            self.save_messages(records[:max(pick - offset, 0)])
-            self.fresh = self.fresh or cut == 0
-            self.context_estimate = None
-            if "code" not in what and changes:
-                self.agent.notes.append("[harness] the user rewound the conversation to before one of their messages; "
-                                        f"the files kept the changes made after it: {listing}.")
-            self.prefill = text
-            self.redraw_conversation()
-        elif "code" in what:
-            self.agent.notes.append(f"[harness] the user put the files back as they were before their message "
-                                    f"“{firsts[pick][:80]}”: {listing}.")
-        self.say(f"Rewound to before “{tui.fit(firsts[pick], 60)}”: " + {
-            "Restore code and conversation": f"the conversation and {files}",
-            "Restore conversation": "the conversation; the files stay as they are",
-            "Restore code": f"{files}; the conversation stays"}[what] + ".", "ok")
+            more = f" and {len(changes) - 20} more" if len(changes) > 20 else ""
+            listing = ", ".join(p for _, p in changes[:20]) + more
+            if "code" in what and record:
+                try:
+                    try:
+                        self.snaps.restore_to(record["commit"])
+                    except SnapshotConflict as exc:
+                        if not self.overwrite_ok(exc):
+                            return
+                        self.snaps.restore_to(record["commit"], force=True)
+                except SnapshotError as exc:
+                    self.say(f"The files could not be restored: {exc}", "err")
+                    return
+            if "conversation" in what and cut is not None:
+                self.agent.items = self.agent.items[:cut]
+                self.agent.save_transcript()
+                self.agent.journal("rewind", users=pick)
+                self.agent.save_meta()
+                self.save_messages(records[:max(pick - offset, 0)])
+                self.fresh = self.fresh or cut == 0
+                self.context_estimate = None
+                if "code" not in what and changes:
+                    self.agent.notes.append(
+                        "[harness] the user rewound the conversation to before one of their messages; "
+                        f"the files kept the changes made after it: {listing}.")
+                self.prefill = text
+                self.redraw_conversation()
+            elif "code" in what:
+                self.agent.notes.append(f"[harness] the user put the files back as they were before their message "
+                                        f"“{firsts[pick][:80]}”: {listing}.")
+            self.say(f"Rewound to before “{tui.fit(firsts[pick], 60)}”: " + {
+                "Restore code and conversation": f"the conversation and {files}",
+                "Restore conversation": "the conversation; the files stay as they are",
+                "Restore code": f"{files}; the conversation stays"}[what] + ".", "ok")
 
     def redraw_conversation(self, every: bool = False) -> None:
         """After a rewind, the full screen shows the conversation as it now is (*every*: all of its steps)."""

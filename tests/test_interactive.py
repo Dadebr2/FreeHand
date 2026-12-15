@@ -422,6 +422,12 @@ def test_esc_esc_rewinds_the_conversation_and_the_files_to_before_a_message(tmp_
         drv.turn("first message")
         drv.turn("second message")
         assert (work / "made.txt").exists()
+        # A person can repair the transcript while the terminal is still open.
+        path = d / "transcript.json"
+        data = json.loads(path.read_bytes())
+        first_reply = next(it for it in data["items"] if it.get("role") == "assistant")
+        first_reply["content"][0]["text"] = "first reply repaired on disk"
+        path.write_text(json.dumps(data), encoding="utf-8")
         for _ in range(2):                              # a lone Esc from a pipe waits for more input: press it
             if os.name == "nt":
                 drv.send("\x1b")
@@ -444,6 +450,7 @@ def test_esc_esc_rewinds_the_conversation_and_the_files_to_before_a_message(tmp_
         srv.close()
     assert not (work / "made.txt").exists()
     assert any("first message" in t for t in texts) and not any("second message" in t for t in texts)
+    assert first_reply in json.loads(path.read_bytes())["items"]
     users = [e["text"] for e in ui.export.timeline(d) if e["kind"] == "user"]
     assert users == ["first message"]
     assert "Rewound to before “second message”" in drv.out
