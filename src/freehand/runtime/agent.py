@@ -67,7 +67,7 @@ StreamFailure, StreamInterrupted = _providers.StreamFailure, _providers.StreamIn
 iter_sse, read_stream = _providers.iter_sse, _providers.read_stream
 image_mime = _providers.image_mime
 
-VERSION = "0.8.2"
+VERSION = "0.8.3"
 H = Path(os.environ.get("FREEHAND_SESSION", "/freehand"))
 RUNTIME_DIR = Path(__file__).resolve().parent
 RETRY_DELAY_S = 0.2
@@ -1671,14 +1671,6 @@ class Agent:
                 yield
         except BlockingIOError:
             raise SessionBusy(f"session {self.h.name} is already running in another Freehand process") from None
-
-    @contextlib.contextmanager
-    def rewind_state(self) -> Iterator[None]:
-        """Choose the rewind prefix from disk, not an open window's stale copy, and exclude other writers."""
-        with self._session_lock():
-            self.sync()                                     # a turn or repair saved by another client
-            self.load_transcript_if_edited(when="between turns")  # a manual edit without a matching meta hash
-            yield
 
     # ---- loop ----------------------------------------------------------------------------------------------------------- #
     def status_line(self) -> str:

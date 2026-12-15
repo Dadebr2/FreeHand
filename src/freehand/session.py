@@ -18,7 +18,7 @@ from typing import Any, Iterator
 
 from freehand import modelmetadata, providercatalog
 from freehand.runtime import auth, osutil, providers
-from freehand.runtime.agent import DEFAULT_CONFIG, base_model
+from freehand.runtime.agent import Agent, DEFAULT_CONFIG, base_model
 
 PROMPT = Path(__file__).resolve().parent / "prompt.md"
 DEFAULT_MODEL = "gpt-6.1-sol"
@@ -778,6 +778,15 @@ def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict
     title = src.get("title") or "Untitled"
     set_title(new, title if title.endswith("(branch)") else f"{title} (branch)")
     return new
+
+
+@contextlib.contextmanager
+def rewind_state(agent: Agent) -> Iterator[None]:
+    """Read the rewind prefix from disk while excluding other clients of this session."""
+    with agent._session_lock():
+        agent.sync()                                      # a turn or repair saved by another client
+        agent.load_transcript_if_edited(when="between turns")  # a manual edit without a matching meta hash
+        yield
 
 
 class SessionLocked(RuntimeError):

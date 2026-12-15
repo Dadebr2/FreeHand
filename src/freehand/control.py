@@ -1089,7 +1089,7 @@ class Controller:
         self.idle()
         self._wait_snapshot()
         try:
-            with self.lock, self.agent.rewind_state():
+            with self.lock, session.rewind_state(self.agent):
                 self.idle()
                 self.invalidate_suggestion()
                 return self._rewind_locked(n, what, force)

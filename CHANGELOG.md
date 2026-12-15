@@ -6,6 +6,13 @@ All notable changes to Freehand are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-15 (Windows preview)
+
+### Fixed
+- DeepSeek requests now quote the reserved image marker in text without altering the saved transcript or real images.
+- Rewinding in Desktop or the terminal uses the current on-disk conversation and respects another client's lock.
+- Mixed model catalogs no longer hide reasoning-effort choices for models that omit capability metadata.
+
 ## [0.1.5] - 2026-12-09
 
 ### Changed

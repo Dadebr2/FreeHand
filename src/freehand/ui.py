@@ -2016,7 +2016,7 @@ class Interactive:
         both; the message goes back into the input."""
         self._wait_snapshot()
         try:
-            with self.agent.rewind_state():
+            with session.rewind_state(self.agent):
                 version = self.agent.transcript_sha
             self._choose_rewind(version)
         except SessionBusy as exc:
@@ -2060,7 +2060,7 @@ class Interactive:
             return
         what = options[choice][0]
         # Do not lock out other clients while the person is choosing a message.
-        with self.agent.rewind_state():
+        with session.rewind_state(self.agent):
             if self.agent.transcript_sha != version:
                 self.say("The conversation changed while choosing a message. Open Rewind again.", "warn")
                 return

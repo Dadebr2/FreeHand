@@ -32,7 +32,7 @@ test("hidden launcher preserves stdio, cwd, and profile and blocks upgrades whil
   skip: process.platform !== "win32", timeout: 45000,
 }, async (t) => {
   const { cwd, env, launch } = fixture(t);
-  const csc = path.join(env.SystemRoot, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe");
+  const csc = path.join(process.env.SystemRoot, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe");
   const compile = (target, name, source) => {
     const file = path.join(cwd, name + ".cs"), exe = path.join(cwd, name + ".exe");
     fs.writeFileSync(file, source);
