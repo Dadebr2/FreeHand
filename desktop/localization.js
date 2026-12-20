@@ -1,5 +1,7 @@
 // Localize Electron-owned text even when the service and renderer cannot start.
 const messages = {
+  "Windows denied access to the Freehand profile. Ask your administrator to check Modify access for your account, then retry.":
+    "O Windows negou acesso ao perfil. Peça ao administrador que confira a permissão Modificar da sua conta nesta pasta e tente novamente.",
   "Settings…": "Configurações…",
   File: "Arquivo",
   "New Session": "Nova sessão",

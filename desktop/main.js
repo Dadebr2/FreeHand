@@ -472,6 +472,13 @@ function startupNotice() {
   };
 }
 
+function profileError(message) {
+  if (process.platform !== "win32" || !/PermissionError|EACCES|EPERM/i.test(message)
+      || !/[\\/](web|config)\.json['"]?\s*$/im.test(message)) return message;
+  const folder = process.env.FREEHAND_HOME || path.join(os.homedir(), ".freehand");
+  return nativeText("Windows denied access to the Freehand profile. Ask your administrator to check Modify access for your account, then retry.") + "\n" + folder;
+}
+
 async function launchWithRecovery() {
   let error = "";
   while (true) {
@@ -487,7 +494,7 @@ async function launchWithRecovery() {
         keepServer(serviceBin);
         if (!DEVELOPMENT && !SMOKE) setTimeout(() => checkUpdates(process.platform === "win32"), 15000);
         return;
-      } catch (failure) { error = failure.message; }
+      } catch (failure) { error = profileError(failure.message); }
       finally { dismiss(); }
     } else {
       error = nativeText("The bundled CLI is missing. Reinstall Freehand, or choose an existing CLI for development.");

@@ -231,7 +231,7 @@ async function check() {
       setTimeout(fn, ms) { startupTimeout = ms; return 1; }, clearTimeout() {}, setInterval() {},
       require(name) {
         if (name === "electron") return {
-          app: { isPackaged: false, getPath: () => "C:\\unused", requestSingleInstanceLock: () => false, quit() {} },
+          app: { isPackaged: false, getLocale: () => "pt-BR", getPath: () => "C:\\unused", requestSingleInstanceLock: () => false, quit() {} },
           BrowserWindow: class extends EventEmitter {}, ipcMain: { on() {}, handle() {} },
         };
         if (name === "node:fs") return { readFileSync: () => "{}" };
@@ -258,6 +258,12 @@ async function check() {
       },
     });
     vm.runInContext(source, winCtx, { timeout: 1000 });
+    winCtx.process.env.FREEHAND_HOME = "D:\\Profile";
+    const denied = "PermissionError: [Errno 13] Permission denied: 'D:\\\\Profile\\\\web.json'\n[PYI] failed";
+    assert.match(winCtx.profileError(denied), /D:\\Profile$/);
+    assert.match(winCtx.profileError(denied), /Windows negou acesso/);
+    assert.equal(winCtx.profileError("EACCES: cli.exe"), "EACCES: cli.exe");
+    delete winCtx.process.env.FREEHAND_HOME;
     const started = await winCtx.startServer(binPath);
     assert.equal(startupTimeout, 180000, "allow for cold Windows CLI and service startup");
     assert.equal(started.url, NEW);
