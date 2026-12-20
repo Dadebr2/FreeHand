@@ -6666,7 +6666,26 @@ if (window.freehandDesktop?.browser) {
   const desktop = window.freehandDesktop;
   const panel = $("web-pane"), url = $("web-url"), status = $("web-status");
   const hint = "Selecione um trecho ou compartilhe o texto da página (até 12 mil caracteres). Revise antes de enviar.";
-  let generation = 0, previous;
+  let generation = 0, previous, running = false, report;
+  const scope = () => {
+    const mr = $("web-mode").value === "mr";
+    $("web-task").placeholder = mr ? "Revisar alterações e apontar riscos" : "O que investigar?";
+    $("web-scope").textContent = mr
+      ? "Cole a URL da MR acima. Ao iniciar, o glab lê as alterações e envia o código ao modelo desta sessão. Sem publicar."
+      : "Ao iniciar, o modelo desta sessão recebe o texto de até 6 páginas do mesmo site. Apenas leitura.";
+    layout();
+  };
+  const busyWeb = active => {
+    running = active;
+    for (const control of $("web-nav").elements) {
+      if (control.id !== "web-close") control.disabled = active;
+    }
+    $("web-start").hidden = active;
+    $("web-stop").hidden = !active;
+    $("web-mode").disabled = $("web-task").disabled = active;
+    if (!active) $("web-read").disabled = true;
+    layout();
+  };
   const send = async (action, value) => {
     const current = generation;
     try { return await desktop.browser(action, value); }
@@ -6679,6 +6698,11 @@ if (window.freehandDesktop?.browser) {
   window.addEventListener("resize", layout);
   function closeWeb() {
     generation++;
+    report = null;
+    $("web-insert").hidden = true;
+    $("web-task").value = "";
+    $("web-mode").value = "site";
+    busyWeb(false);
     panel.hidden = true;
     void send("close");
     previous?.focus();
@@ -6686,6 +6710,7 @@ if (window.freehandDesktop?.browser) {
   function openWeb(target) {
     previous = document.activeElement;
     panel.hidden = false;
+    scope();
     status.textContent = hint;
     url.value = target || "";
     $("web-read").disabled = true;
@@ -6709,8 +6734,53 @@ if (window.freehandDesktop?.browser) {
     const raw = url.value.trim();
     void send("open", /^[a-z]+:/i.test(raw) ? raw : "https://" + raw);
   };
+  $("web-mode").onchange = scope;
+  $("web-agent").onsubmit = async event => {
+    event.preventDefault();
+    if (running) return;
+    const mr = $("web-mode").value === "mr";
+    const task = $("web-task").value.trim() || (mr ? "Revise esta MR e priorize problemas de correção e testes." : "");
+    if (!task || (mr && !url.value.trim())) {
+      status.textContent = mr ? "Cole a URL da MR no campo de endereço." : "Descreva a tarefa.";
+      return;
+    }
+    if (!view.session || view.sending || view.state?.busy) {
+      status.textContent = "Abra uma conversa livre para usar o modelo dela.";
+      return;
+    }
+    const current = generation, session = view.session;
+    report = null;
+    $("web-insert").hidden = true;
+    busyWeb(true);
+    status.textContent = "Iniciando…";
+    const result = await send("agent", { session, task, mr: mr ? url.value.trim() : null });
+    if (generation !== current) return;
+    busyWeb(false);
+    if (result) {
+      report = { ...result, session };
+      $("web-insert").hidden = false;
+      status.textContent = "Concluído · " + result.count + (mr ? " arquivos" : " página(s)") + " · Resultado disponível neste painel.";
+    }
+    layout();
+  };
+  $("web-stop").onclick = () => { status.textContent = "Interrompendo…"; void send("stop"); };
+  $("web-insert").onclick = () => {
+    if (!report || report.session !== view.session || view.sending || input.disabled || input.value.trimStart().startsWith("/")) {
+      status.textContent = "Volte à conversa original e conclua qualquer comando antes de inserir.";
+      return;
+    }
+    input.value += (input.value ? "\n\n" : "") + "Análise do navegador\n" + report.text;
+    grow();
+    keepDraft();
+    closeWeb();
+    input.focus();
+  };
   desktop.onBrowser(state => {
     if (panel.hidden) return;
+    if (running) {
+      if (state.progress) status.textContent = state.progress;
+      return;
+    }
     if (state.url && !state.loading) url.value = state.url;
     $("web-back").disabled = !state.back;
     $("web-next").disabled = !state.forward;

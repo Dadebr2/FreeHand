@@ -1,7 +1,7 @@
 {
   "name": "freehand-desktop",
   "productName": "Freehand Community",
-  "version": "0.8.4",
+  "version": "0.8.5",
   "description": "A local-first AI workbench with a bundled Freehand CLI.",
   "homepage": "https://github.com/Dadebr2/FreeHand",
   "license": "MIT",
@@ -27,6 +27,7 @@
       "main.js",
       "preload.js",
       "browser.js",
+      "navigation.js",
       "package.json",
       "build/icon.png",
       "build/icon.ico",

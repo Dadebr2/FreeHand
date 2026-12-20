@@ -58,3 +58,12 @@ dialog.fh-groups[open] { display: flex; flex-direction: column; }
 #web-nav button:disabled { opacity: .5; }
 #web-nav button:hover { background: var(--hover); }
 #web-status { padding: 6px 2px; color: var(--soft); font-size: 13px; }
+
+#web-agent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+#web-agent :is(select, input, button) { font: inherit; font-size: 13px; padding: 8px; border-radius: 8px;
+  background: var(--raised); color: var(--ink); border: 1px solid var(--hair); }
+#web-agent input { min-width: 150px; flex: 1; }
+#web-agent button:hover { background: var(--hover); }
+#web-agent button[hidden] { display: none; }
+#web-agent #web-start { background: var(--ink); color: var(--raised); }
+#web-scope { margin-top: 6px; font-size: 12px; color: var(--soft); }

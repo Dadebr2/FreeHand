@@ -325,7 +325,8 @@ function createWindow(url) {
 ipcMain.handle("browser", (event, action, value) => {
   assertTrusted(event);
   if (event.senderFrame !== event.sender.mainFrame) throw new Error("Main frame required");
-  return require("./browser").command(win, action, value);
+  return require("./browser").command(win, action, value, (sid, data) =>
+    callService("/api/sessions/" + sid + "/browser-agent", data, address, 55000));
 });
 ipcMain.handle("pick-folder", (event) => { assertTrusted(event); return pickFolder(); });
 ipcMain.handle("last-folder", (event) => { assertTrusted(event); return selectedFolder(); });
@@ -384,11 +385,11 @@ function trusted(event) {
 function assertTrusted(event) {
   if (!trusted(event)) throw new Error("Untrusted window");
 }
-async function callService(route, body, url = address) {
+async function callService(route, body, url = address, timeout = 10000) {
   const base = new URL(url);
   const result = await fetch(base.origin + route, { method: body === undefined ? "GET" : "POST",
     headers: { Authorization: `Bearer ${base.searchParams.get("token")}`, "Content-Type": "application/json" },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(10000) });
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(timeout) });
   const data = await result.json();
   if (!result.ok) throw new Error(data.error || "The local service refused this operation.");
   return data;

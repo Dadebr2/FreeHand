@@ -1245,6 +1245,19 @@ class Handler(BaseHTTPRequestHandler):
             return hub.settings(hub.location(data))
         if len(parts) == 4 and parts[:2] == ["api", "sessions"]:
             c, action = hub.controller(parts[2]), parts[3]
+            if action == "browser-agent":
+                from freehand import browser_agent
+                if data.get("mode") == "stop":
+                    with c.lock:
+                        stop = getattr(c, "_browser_stop", None)
+                        if stop:
+                            stop.set()
+                    return {"stopped": bool(stop)}
+                try:
+                    return browser_agent.decide(c, data)
+                except (ValueError, RuntimeError, OSError) as exc:
+                    raise ApiError(409, str(exc) if isinstance(exc, ValueError)
+                                   else "A sessão está indisponível para navegação.") from None
             if action == "file-action":
                 path = linked_file(c, data.get("path", ""))
                 action = str(data.get("action", ""))

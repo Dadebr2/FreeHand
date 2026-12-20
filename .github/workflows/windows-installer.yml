@@ -64,13 +64,13 @@ jobs:
           uv run --no-sync pytest -q tests/test_mcp.py tests/test_mcp_oauth.py tests/test_extensions.py `
             tests/test_extension_host.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          uv run --no-sync pytest -q tests/test_objectives.py tests/test_objective_host.py tests/test_conversation_groups.py tests/test_performance_panel.py
+          uv run --no-sync pytest -q tests/test_objectives.py tests/test_objective_host.py tests/test_conversation_groups.py tests/test_performance_panel.py tests/test_browser_agent.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           uv run --no-sync pytest -q tests/test_schedules.py tests/test_schedule_host.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           uv run --no-sync pytest -q tests/test_research.py tests/test_research_host.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node --test tests/web_follow_up_queue.js tests/desktop_warm.js tests/desktop_ptbr.test.cjs `
+          node --test tests/browser_navigation.cjs tests/web_follow_up_queue.js tests/desktop_warm.js tests/desktop_ptbr.test.cjs `
             tests/desktop_ptbr_integration.test.cjs tests/web_teams.js tests/web_model_lab.js tests/web_memory_center.js tests/web_actions.js tests/performance-panel.test.cjs tests/sidebar_refresh.test.cjs
       - run: npm ci
       - run: npm run test:build-deps

@@ -179,6 +179,17 @@
     <button type="button" id="web-read" disabled>Compartilhar com o agente</button>
     <button type="button" id="web-close" aria-label="Fechar navegador">✕</button>
   </form>
+  <form id="web-agent">
+    <select id="web-mode" aria-label="Modo de navegação">
+      <option value="site">Explorar este site</option>
+      <option value="mr">Revisar MR do GitLab</option>
+    </select>
+    <input id="web-task" aria-label="Tarefa do agente" placeholder="O que investigar?" maxlength="2000">
+    <button id="web-start" type="submit">Iniciar agente</button>
+    <button id="web-stop" type="button" hidden>Parar agente</button>
+    <button id="web-insert" type="button" hidden>Inserir resultado no rascunho</button>
+  </form>
+  <div id="web-scope"></div>
   <div id="web-status" role="status"></div>
 </section>
 <script src="/app.js"></script>
