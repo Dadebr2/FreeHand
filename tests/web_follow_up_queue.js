@@ -137,3 +137,17 @@ test("command help distinguishes local handling from message expansion in both l
   assert.equal(host.commandHelp({ kind: "local", description: "Status" }), "Status");
   assert.equal(host.commandHelp({ kind: "builtin", description: "Review" }), "Review (sent to the model)");
 });
+
+test("a denied service request preserves the draft and exposes only the diagnostic category", async () => {
+  const e = environment(async () => {
+    throw Object.assign(new Error("service"), { httpStatus: 500, detail: "PermissionError: 'D:\\profile\\locks\\private.lock'" });
+  });
+  let info, message;
+  e.ctx.recordDiag = (_, value) => { info = value; };
+  e.ctx.notice = value => { message = value; };
+  e.input.value = "check this";
+  await vm.runInContext('send("queue")', e.ctx);
+  assert.equal(e.input.value, "check this");
+  assert.equal(info, "PermissionError (locks)");
+  assert.match(message, /Acesso negado em locks/);
+});

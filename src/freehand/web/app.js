@@ -1576,6 +1576,16 @@ function fillSay(node, text) {
   button.append(icon("copy"));
   button.addEventListener("click", () => copy(text, "reply copied", button));
   node.prepend(button);
+  if (window.freehandDesktop?.browser) {
+    for (const link of node.querySelectorAll('a[href^="https://"]')) {
+      if (link.closest("pre,code") || link.nextElementSibling?.classList.contains("web-request")) continue;
+      const open = el("button", "act web-request", "Abrir no FreeHand");
+      open.type = "button";
+      open.title = link.href;
+      open.onclick = () => openAgentLink(link.href);
+      link.after(open);
+    }
+  }
   return node;
 }
 const sayNode = (text, cls = "say") => fillSay(el("div", cls), text);
@@ -4287,7 +4297,14 @@ async function send(mode = "steer") {
     if (sentPics && view.sentPics === sentPics) view.sentPics = null;
     giveBack();
     if (draftKey() === key) {
-      notice(err.message);
+      if (err.httpStatus === 500 && err.detail) {
+        const kind = String(err.detail).match(/^[A-Za-z]+Error/)?.[0] || "Error";
+        const folder = String(err.detail).match(/[\\/](locks|provider-catalogs|sessions|workspaces|web\.json|config\.json)(?:[\\/'"]|$)/i)?.[1];
+        recordDiag("send", kind + (folder ? " (" + folder + ")" : ""));
+        const reason = kind === "PermissionError" ? "Acesso negado" + (folder ? " em " + folder : "")
+          : "Falha do serviço local (" + kind + ")";
+        notice(reason + ". O pedido foi preservado. Confira a conversa antes de tentar novamente.", { copyDiag: true });
+      } else notice(err.message);
       if (/freehand login/.test(err.message)) connect("chatgpt");
     }
   } finally {
@@ -6644,6 +6661,7 @@ function matchedProjects(found, projects, q) {
   return [...new Map([...candidates, ...aliases].filter(p => !p.missing && p.path).map(p => [p.path, p])).values()];
 }
 
+let openAgentLink;
 if (window.freehandDesktop?.browser) {
   const desktop = window.freehandDesktop;
   const panel = $("web-pane"), url = $("web-url"), status = $("web-status");
@@ -6675,9 +6693,14 @@ if (window.freehandDesktop?.browser) {
     url.focus();
     if (target) void send("open", target);
   }
+  openAgentLink = openWeb;
   $("open-web").hidden = false;
   $("open-web").onclick = () => openWeb();
   $("web-close").onclick = closeWeb;
+  panel.addEventListener("keydown", event => {
+    event.stopPropagation();
+    if (event.key === "Escape") closeWeb();
+  });
   $("web-back").onclick = () => send("back");
   $("web-next").onclick = () => send("forward");
   $("web-reload").onclick = () => send("reload");

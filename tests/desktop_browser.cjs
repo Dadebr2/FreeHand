@@ -14,6 +14,8 @@ app.whenReady().then(async () => {
   assert.equal(address("file:///x"), null);
   await assert.rejects(command(win, "open", "http://localhost"));
   await command(win, "open", "https://example.invalid/");
+  if (web.isLoading()) await require("node:events").once(web, "did-stop-loading");
+  assert.equal(web.getURL(), "https://example.invalid/");
   const page = await command(win, "read");
   assert.ok(page.text.includes("Second line"));
   assert.equal(await web.executeJavaScript("typeof window.freehandDesktop"), "undefined");
