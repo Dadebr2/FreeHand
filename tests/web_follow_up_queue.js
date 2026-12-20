@@ -96,7 +96,7 @@ test("guided actions insert only into an empty draft of the same conversation", 
   e.ctx.window = { FreehandActions: { open(options) { panel = options; } } };
   e.ctx.ensureSession = async () => true;
   e.ctx.setTimeout = (fn) => fn();
-  const body = app.slice(app.indexOf("async function openGuidedActions()"), app.indexOf("async function openExtensions()"));
+  const body = app.slice(app.indexOf("async function openGuidedActions("), app.indexOf("async function openExtensions()"));
   vm.runInContext(body, e.ctx);
   await vm.runInContext("openGuidedActions()", e.ctx);
   assert.equal(panel.sessionId, "a");
