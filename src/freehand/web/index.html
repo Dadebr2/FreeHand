@@ -37,6 +37,7 @@
       <div class="fg-tools" data-i18n-ignore>
         <button id="groups" class="nav-action" type="button"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 7V4h7l2 3h9v12H3z M8 12h8 M12 12v4"/></svg><span>Grupos</span></button>
         <button id="open-timing" class="icon" type="button" title="Desempenho" aria-label="Desempenho"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 18h18 M5 14v-3 M12 14V4 M19 14V8"/></svg></button>
+        <button id="open-web" class="nav-action" type="button" hidden>Navegador</button>
         <button id="open-reader" class="nav-action" type="button" title="Ler uma página HTTPS pública em texto">Leitor web</button>
         <button id="open-appearance" class="nav-action" type="button" title="Aparência" aria-label="Aparência"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 0 0 0 18c4 0-2-6 3-6h2a5 5 0 0 0 4-5c0-4-5-7-9-7z M8 10v1 M12 7v1 M16 9v1"/></svg><span>Aparência</span></button>
       </div>
@@ -168,6 +169,18 @@
 <script src="/appearance.js"></script>
 <link rel="stylesheet" href="/performance-panel.css">
 <script src="/performance-panel.js"></script>
+<section id="web-pane" hidden data-i18n-ignore aria-label="Navegador integrado">
+  <form id="web-nav">
+    <button type="button" id="web-back" aria-label="Voltar" disabled>←</button>
+    <button type="button" id="web-next" aria-label="Avançar" disabled>→</button>
+    <button type="button" id="web-reload" aria-label="Recarregar">↻</button>
+    <input id="web-url" aria-label="Endereço HTTPS" placeholder="https://…" autocomplete="off" spellcheck="false" required>
+    <button type="submit">Abrir</button>
+    <button type="button" id="web-read" disabled>Compartilhar com o agente</button>
+    <button type="button" id="web-close" aria-label="Fechar navegador">✕</button>
+  </form>
+  <div id="web-status" role="status"></div>
+</section>
 <script src="/app.js"></script>
 <script src="/suggestions.js"></script>
 <script src="/i18n.js"></script>

@@ -1,0 +1,26 @@
+"use strict";
+const { app, BrowserWindow } = require("electron");
+const assert = require("node:assert/strict");
+const { command, address } = require("../desktop/browser");
+app.whenReady().then(async () => {
+  const win = new BrowserWindow({ show: false });
+  await win.loadURL("about:blank");
+  await command(win, "layout", 90);
+  const web = win.contentView.children.at(-1).webContents;
+  assert.notEqual(web.session, win.webContents.session);
+  web.session.protocol.handle("https", () => new Response("<h1>Example</h1><p>Second line</p>", {
+    headers: { "Content-Type": "text/html" },
+  }));
+  assert.equal(address("file:///x"), null);
+  await assert.rejects(command(win, "open", "http://localhost"));
+  await command(win, "open", "https://example.invalid/");
+  const page = await command(win, "read");
+  assert.ok(page.text.includes("Second line"));
+  assert.equal(await web.executeJavaScript("typeof window.freehandDesktop"), "undefined");
+  await web.executeJavaScript("const r=document.createRange();r.selectNodeContents(document.querySelector('h1'));getSelection().addRange(r)");
+  assert.equal((await command(win, "read")).text, "Example");
+  await command(win, "close");
+  assert.equal(win.contentView.children.length, 0);
+  console.log("BROWSER PASS");
+  app.exit(0);
+}).catch(e => { console.error(e); app.exit(1); });

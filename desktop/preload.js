@@ -5,6 +5,8 @@ const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 contextBridge.exposeInMainWorld("freehandDesktop", {
   platform: process.platform,
+  browser: (action, value) => ipcRenderer.invoke("browser", action, value),
+  onBrowser: (fn) => ipcRenderer.on("browser-state", (_, state) => fn(state)),
   pickFolder: () => ipcRenderer.invoke("pick-folder"),
   setShortcuts: (keys) => ipcRenderer.invoke("set-shortcuts", keys),
   setLanguage: (locale) => ipcRenderer.send("set-language", locale),

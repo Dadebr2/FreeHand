@@ -76,6 +76,8 @@ jobs:
       - run: npm run test:build-deps
       - run: npm run test:updates
       - run: node ../tests/desktop_service.js
+      - name: Exercise isolated browser and selection sharing
+        run: node node_modules/electron/cli.js ../tests/desktop_browser.cjs
       - name: Validate release versions
         id: release
         run: |

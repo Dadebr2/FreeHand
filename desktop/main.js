@@ -322,6 +322,11 @@ function createWindow(url) {
   win.on("closed", () => { win = null; notices.close(); });
 }
 
+ipcMain.handle("browser", (event, action, value) => {
+  assertTrusted(event);
+  if (event.senderFrame !== event.sender.mainFrame) throw new Error("Main frame required");
+  return require("./browser").command(win, action, value);
+});
 ipcMain.handle("pick-folder", (event) => { assertTrusted(event); return pickFolder(); });
 ipcMain.handle("last-folder", (event) => { assertTrusted(event); return selectedFolder(); });
 ipcMain.on("folder", (event, folder) => { if (trusted(event)) rememberFolder(folder); });

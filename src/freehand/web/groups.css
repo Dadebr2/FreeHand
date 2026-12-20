@@ -47,3 +47,14 @@ dialog.fh-groups[open] { display: flex; flex-direction: column; }
 .fh-groups .fg-pick input { accent-color: var(--accent); }
 .fh-groups .fg-choice { padding: 13px; }
 .fh-groups .fg-content > .fg-bar:nth-child(2) { justify-content: space-between; }
+
+#open-web[hidden], #web-pane[hidden] { display: none; }
+#open-web { flex: 1 0 100%; }
+#web-pane { position: fixed; inset: 0; z-index: 10000; background: var(--raised); color: var(--ink);
+  padding: 12px; -webkit-app-region: no-drag; }
+#web-nav { display: flex; gap: 5px; flex-wrap: wrap; }
+#web-nav input, #web-nav button { border: 1px solid var(--hair); border-radius: 8px; padding: 8px; color: inherit; }
+#web-nav input { flex: 1; min-width: 140px; background: var(--hover); }
+#web-nav button:disabled { opacity: .5; }
+#web-nav button:hover { background: var(--hover); }
+#web-status { padding: 6px 2px; color: var(--soft); font-size: 13px; }
