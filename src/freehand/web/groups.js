@@ -175,7 +175,7 @@
       if (m.needs) card.append(note("Depende de " + title(byId(g, m.needs))));
       const buttons = bar();
       if (!m.missing) {
-        buttons.append(btn("Abrir", () => visit(m)), btn("Tarefa", () => task(g, m)));
+        buttons.append(btn("Abrir", () => visit(m)), btn(m.task ? "Editar tarefa" : "Definir tarefa", () => task(g, m)));
         if (m.id !== g.lead) buttons.append(btn("Tornar principal", () => change(g, "lead", { sid: m.id })));
         if (m.folder && g.members.some(x => x.id !== m.id && x.folder === m.folder))
           buttons.append(btn("Publicar entrega", () => publish(g, m)));

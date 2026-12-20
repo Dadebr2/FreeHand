@@ -1,5 +1,6 @@
-.primary-nav .fg-tools { display: flex; align-items: center; gap: 4px; }
-.primary-nav #groups { flex: 1; min-width: 0; }
+.primary-nav .fg-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.primary-nav #groups { flex: 1 0 65%; min-width: 0; }
+.primary-nav #open-reader, .primary-nav #open-appearance { flex: 1 0 auto; padding: 6px; gap: 5px; }
 #group-list { padding: 0 2px 12px; }
 .fg-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 #group-list .fg-bar { flex-wrap: nowrap; gap: 3px; padding: 0 6px; color: var(--soft); border-radius: 8px; }

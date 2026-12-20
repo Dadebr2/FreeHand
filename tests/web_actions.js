@@ -8,7 +8,7 @@ const vm = require("node:vm");
 const script = fs.readFileSync(path.join(__dirname, "../src/freehand/web/actions.js"), "utf8");
 const walk = function* (node) { yield node; for (const child of node.children) yield* walk(child); };
 
-function harness(lang = "en", sessionId = "current-session") {
+function harness(lang = "en", sessionId = "current-session", initialModule) {
   const attempts = [];
   let accept = true;
   class Node extends EventTarget {
@@ -54,7 +54,7 @@ function harness(lang = "en", sessionId = "current-session") {
   const fail = () => assert.fail("Opening, editing, and inserting must not execute or persist commands");
   const window = { fetch: fail, confirm: fail, localStorage: { setItem: fail }, sessionStorage: { setItem: fail } };
   vm.runInNewContext(script, { window, document, URL, fetch: fail });
-  const open = () => window.FreehandActions.open({ sessionId,
+  const open = () => window.FreehandActions.open({ sessionId, initialModule,
     insert(command) { attempts.push(command); return accept; } });
   function find(pred) {
     const node = [...walk(document.body)].find(pred);
@@ -270,6 +270,13 @@ test("schedule preview supports the documented cadences and leaves confirmation 
     h.label("Schedule ID").set(id);
     assert.equal(h.preview(), "/automate " + cmd + " " + id);
   }
+  assert.deepEqual(h.attempts, []);
+});
+
+test("sidebar reader opens on public URL without sending a command", () => {
+  const h = harness("en", "current-session", "browser");
+  h.label("Public HTTPS URL").set("https://example.org/");
+  assert.equal(h.preview(), "/browser open https://example.org/");
   assert.deepEqual(h.attempts, []);
 });
 

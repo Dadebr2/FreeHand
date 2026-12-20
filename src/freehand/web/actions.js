@@ -271,7 +271,7 @@
   }
 
   let active;
-  function open({ insert, sessionId } = {}) {
+  function open({ insert, sessionId, initialModule } = {}) {
     if (typeof insert !== "function") return;
     if (active?.open) {
       active.querySelector("select")?.focus();
@@ -315,7 +315,7 @@
     heading.append(title, button("close", () => dialog.close()));
     const module = el("select"), action = el("select");
     module.autofocus = true;
-    options(module, Object.keys(modules).map(key => [key, key]));
+    options(module, Object.keys(modules).map(key => [key, key]), initialModule === "browser" ? "browser" : undefined);
     const picker = el("div", null, "fh-actions-grid");
     picker.append(labeled("module", module), labeled("action", action));
     const help = el("p");

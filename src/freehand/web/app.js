@@ -3011,7 +3011,7 @@ function projectHead(p, open) {
   };
   tool("more", "Project menu", (button) => popMenu(button, [
     ...(p.missing ? [] : [["New conversation here", () => openFolder(p.path)]]),
-    ["Nome e cor…", () => window.FHAppearance.rename(p.path, p.name)],
+    ["Renomear projeto e mudar cor…", () => window.FHAppearance.rename(p.path, p.name)],
     ["Copy its path", () => copy(p.path, "path copied")],
     ...(p.archived ? [[`Archived sessions (${p.archived})…`, () => showArchived(p)]] : []),
     "-", ["Remove from the sidebar", () => removeProject(p)],
@@ -4326,10 +4326,11 @@ async function runJobs(text = '/jobs') {
   }
 }
 
-async function openGuidedActions() {
+async function openGuidedActions(initialModule) {
   if (!(await ensureSession())) return;
   const sessionId = view.session;
   window.FreehandActions.open({
+    initialModule,
     sessionId,
     insert(command) {
       if (view.session !== sessionId || view.sending || input.disabled || input.value.trim()
@@ -6643,6 +6644,7 @@ function matchedProjects(found, projects, q) {
   return [...new Map([...candidates, ...aliases].filter(p => !p.missing && p.path).map(p => [p.path, p])).values()];
 }
 
+$("open-reader").onclick = guard(() => openGuidedActions("browser"));
 $("open-appearance").onclick = () => window.FHAppearance.open();
 $("open-timing").onclick = guard(openPerformance);
 
